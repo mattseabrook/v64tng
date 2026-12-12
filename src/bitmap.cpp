@@ -1,6 +1,8 @@
 // bitmap.cpp
 
 #include "bitmap.h"
+#include "simd_pixels.h"
+#include <cstring>
 
 bool readStillPalette(std::span<const uint8_t> data, std::span<RGBColor> palette,
                       std::span<const uint8_t> preservedEntries)
@@ -41,35 +43,40 @@ bool getBitmapDataChecked(
     const auto imageData = chunkData.subspan(6 + (size_t{1} << colourDepth) * 3);
     if (tiles > imageData.size() / 4)
         return false;
-    size_t imgOffset = 0;
-
-    for (int tileY = 0; tileY < numYTiles; ++tileY)
-    {
-        for (int tileX = 0; tileX < numXTiles; ++tileX)
-        {
-            const uint8_t colour1 = imageData[imgOffset++];
-            const uint8_t colour0 = imageData[imgOffset++];
-            const uint16_t colourMap = readLittleEndian16(imageData.subspan(imgOffset, 2));
-            imgOffset += 2;
-
-            for (int i = 0; i < 16; ++i)
+    auto decode = [&]<bool writeRgb, bool writeIndices>() {
+        size_t imgOffset = 0;
+        for (size_t tileY = 0; tileY < numYTiles; ++tileY)
+            for (size_t tileX = 0; tileX < numXTiles; ++tileX)
             {
-                const int x = tileX * 4 + (i % 4);
-                const int y = tileY * 4 + (i / 4);
-                const size_t pixel = size_t(y) * width + x;
-                const uint8_t index = (colourMap & (0x8000u >> i)) ? colour1 : colour0;
-                if (!outputIndices.empty())
-                    outputIndices[pixel] = index;
-                if (!outputFrame.empty())
+                const uint8_t colour1 = imageData[imgOffset++];
+                const uint8_t colour0 = imageData[imgOffset++];
+                const uint16_t map = readLittleEndian16(imageData.subspan(imgOffset, 2));
+                imgOffset += 2;
+                alignas(16) uint8_t tile[16];
+                expandVdxTile(map, colour1, colour0, tile);
+                size_t row = tileY * 4 * width + tileX * 4;
+                for (size_t r = 0; r < 4; ++r, row += width)
                 {
-                    const auto &color = palette[index];
-                    outputFrame[pixel * 3] = color.r;
-                    outputFrame[pixel * 3 + 1] = color.g;
-                    outputFrame[pixel * 3 + 2] = color.b;
+                    if constexpr (writeIndices)
+                        std::memcpy(outputIndices.data() + row, tile + r * 4, 4);
+                    if constexpr (writeRgb)
+                        for (size_t c = 0; c < 4; ++c)
+                        {
+                            const auto color = palette[tile[r * 4 + c]];
+                            const size_t rgb = (row + c) * 3;
+                            outputFrame[rgb] = color.r;
+                            outputFrame[rgb + 1] = color.g;
+                            outputFrame[rgb + 2] = color.b;
+                        }
                 }
             }
-        }
-    }
+    };
+    if (outputFrame.empty())
+        decode.template operator()<false, true>();
+    else if (outputIndices.empty())
+        decode.template operator()<true, false>();
+    else
+        decode.template operator()<true, true>();
     return true;
 }
 
@@ -78,13 +85,5 @@ void materializeIndexedFrame(
     std::span<const RGBColor> palette,
     std::span<uint8_t> frame)
 {
-    if (palette.size() < 256 || frame.size() != indices.size() * 3)
-        return;
-    for (size_t pixel = 0; pixel < indices.size(); ++pixel)
-    {
-        const RGBColor colour = palette[indices[pixel]];
-        frame[pixel * 3] = colour.r;
-        frame[pixel * 3 + 1] = colour.g;
-        frame[pixel * 3 + 2] = colour.b;
-    }
+    materializeIndexedRgb(indices, palette, frame);
 }

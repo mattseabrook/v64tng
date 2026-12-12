@@ -1,4 +1,4 @@
-Current release: **1.0.20261120.6**
+Current release: **1.0.20261128.1**
 
 [![v64tng build](https://img.shields.io/badge/v64tng%20build-passing-2ea44f?logo=github)](build.sh)
 

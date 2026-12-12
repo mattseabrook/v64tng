@@ -39,7 +39,14 @@ private:
     };
     struct Iterator
     {
-        std::vector<Move> moves;
+        struct Slot
+        {
+            uint8_t source, destination, kind;
+            operator Move() const { return {source, destination, kind}; }
+        };
+        // Slot has no default member initializers; only [0, count) is read.
+        std::array<Slot, 49 * 17> moves;
+        size_t count = 0;
         bool reverse = false;
     };
     struct RankedMove { Move move; int score = 0; };
@@ -51,7 +58,7 @@ private:
     static int scoreCandidateMove(const Board &board, Move move,
         uint8_t root, uint8_t mover, int cloneBias);
     static int countAdjacentCloneOpportunities(const Board &board, uint8_t piece);
-    static Iterator beginMoveIteration(const Board &board, uint8_t piece,
+    static void beginMoveIteration(Iterator &iterator, const Board &board, uint8_t piece,
         bool deduplicateJumps = false);
     static void resetBestMoveList(std::vector<Move> &best, Move move);
     static void appendTiedBestMove(std::vector<Move> &best, Move move);

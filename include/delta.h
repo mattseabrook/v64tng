@@ -30,6 +30,7 @@ constexpr uint16_t vdxTileMap(uint8_t opcode)
     return readLittleEndian16(std::span(MapField).subspan(size_t(opcode) * 2, 2));
 }
 
+// RGB output may be empty when indexBuffer supplies the frame geometry.
 bool getDeltaBitmapDataChecked(
     std::span<const uint8_t> buffer,
     std::span<RGBColor> palette,
@@ -38,6 +39,11 @@ bool getDeltaBitmapDataChecked(
     std::span<uint8_t> indexBuffer = {},
     std::span<const uint8_t> foregroundMask = {},
     std::span<uint8_t> writtenPixels = {});
+bool getDeltaBitmapDataChecked(
+    std::span<const uint8_t> buffer, std::span<RGBColor> palette,
+    std::span<uint8_t> frameBuffer, int width, std::span<uint8_t> indexBuffer,
+    std::span<const uint8_t> foregroundMask, std::span<uint8_t> writtenPixels,
+    std::span<uint8_t> dirtyRows);
 bool decodeIndexedVdxDelta(std::span<const uint8_t> data, std::span<RGBColor> palette,
                            std::span<uint8_t> frame, int width, int height,
                            bool requireFinalRow = false);

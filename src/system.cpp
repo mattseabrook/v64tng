@@ -14,6 +14,7 @@
 
 #include "../resource.h"
 #include "system.h"
+#include "simd_pixels.h"
 #include "config.h"
 #include "version.h"
 #include "window.h"
@@ -68,7 +69,7 @@ void DetectCPUFeatures()
 void SetBestSIMDLevel()
 {
     using SIMD = GameState::SIMDLevel;
-    // Prefer AVX2 when available; else SSSE3; else Scalar
+    // Prefer AVX2, then SSSE3, then SSE2; keep a scalar fallback.
     if (cpuFeatures.avx2)
     {
         state.simd = SIMD::AVX2;
@@ -77,10 +78,15 @@ void SetBestSIMDLevel()
     {
         state.simd = SIMD::SSSE3;
     }
+    else if (cpuFeatures.sse2)
+    {
+        state.simd = SIMD::SSE2;
+    }
     else
     {
         state.simd = SIMD::Scalar;
     }
+    setPixelSimdLevel(static_cast<unsigned>(state.simd));
 }
 
 //

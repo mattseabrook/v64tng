@@ -27,6 +27,13 @@ inline void scaleGrvPaletteFade(std::span<const uint8_t> source,
     std::span<uint8_t> destination, bool fadeIn, unsigned tick)
 {
     const auto gains = grvPaletteFadeGains(fadeIn, tick);
-    for (size_t i = 0; i < source.size(); ++i)
+    size_t i = 0;
+    for (; source.size() - i >= 3; i += 3)
+    {
+        destination[i] = static_cast<uint8_t>(source[i] * gains[0] / 256u);
+        destination[i + 1] = static_cast<uint8_t>(source[i + 1] * gains[1] / 256u);
+        destination[i + 2] = static_cast<uint8_t>(source[i + 2] * gains[2] / 256u);
+    }
+    for (; i < source.size(); ++i)
         destination[i] = static_cast<uint8_t>(source[i] * gains[i % 3] / 256u);
 }

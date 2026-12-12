@@ -7,6 +7,8 @@
 #include <fstream>
 #include <vector>
 #include <cstdint>
+#include <cstring>
+#include <algorithm>
 #include <span>
 #include <unordered_set>
 
@@ -75,8 +77,20 @@ std::vector<uint8_t> decompressCursorBlob(std::span<const uint8_t> compressed)
                         uint16_t offset = (static_cast<uint16_t>(offsetLen >> 4) << 8) + var_8;
                         if (!offset || output.size() < offset)
                             throw std::runtime_error("Invalid offset: " + std::to_string(offset));
-                        for (uint8_t j = 0; j < length; ++j)
-                            output.push_back(output[output.size() - offset]);
+                        const size_t start = output.size();
+                        output.resize(start + length);
+                        auto *destination = output.data() + start;
+                        if (offset >= length)
+                            std::memcpy(destination, destination - offset, length);
+                        else if (offset == 1)
+                            std::memset(destination, destination[-1], length);
+                        else
+                            for (size_t copied = 0; copied < length;)
+                            {
+                                const size_t count = (std::min)(size_t(offset), size_t(length) - copied);
+                                std::memcpy(destination + copied, destination + copied - offset, count);
+                                copied += count;
+                            }
                     }
                 }
                 else

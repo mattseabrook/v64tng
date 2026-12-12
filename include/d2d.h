@@ -60,6 +60,10 @@ struct D2DContext
     // Cached dimensions for constant buffer optimization
     UINT lastConstantWidth = 0;
     UINT lastConstantHeight = 0;
+    UINT lastConstantMode = ~0u;
+    bool indexedInput = false;
+    std::array<uint32_t, 256> previousPalette{};
+    VideoUploadState indexedUpload;
     
     std::vector<uint8_t> rowBuffer;
     std::vector<uint8_t> previousFrameData; // For dirty-row detection in 2D path

@@ -6,7 +6,7 @@
 #include <fstream>
 #include <format>
 
-#include "console.h"
+#include "console_log.h"
 #include "gjd.h"
 #include "grv.h"
 #include "rl.h"
@@ -284,8 +284,21 @@ bool GrvHotspotView::contains(uint16_t x, uint16_t y) const
 {
 	// V.EXE 047DC and v32tng 004027C1 include explicit rectangle endpoints.
 	// Built-in strict Windows comparisons are encoded in grvBuiltinHotspot.
-	const bool inside = x >= left() && x <= right() && y >= top() && y <= bottom();
-	return (instruction_[0] & 0x7f) == 0x53 ? !inside : inside;
+	const uint8_t op = instruction_[0] & 0x7f;
+	uint16_t l = 0, t = 0, r = 639, b = 479;
+	if (const auto builtin = grvBuiltinHotspot(op, convention_))
+	{
+		l = builtin->left; t = builtin->top;
+		r = builtin->right; b = builtin->bottom;
+	}
+	else if (op == 0x0d || op == 0x3b || op == 0x53)
+	{
+		const size_t first = op == 0x3b ? 2 : 1;
+		l = read16(instruction_, first); t = read16(instruction_, first + 2);
+		r = read16(instruction_, first + 4); b = read16(instruction_, first + 6);
+	}
+	const bool inside = x >= l && x <= r && y >= t && y <= b;
+	return op == 0x53 ? !inside : inside;
 }
 
 std::expected<GrvRuntime, std::string> GrvRuntime::load(
@@ -303,6 +316,24 @@ std::expected<GrvRuntime, std::string> GrvRuntime::load(
 	runtime.bytes_ = {runtime.owner_.get(), mapping->second};
 	runtime.scriptPath_ = scriptPath;
 	runtime.assetRoot_ = assetRoot;
+	auto resources = std::make_shared<ResourceTable>();
+	for (size_t archive = 0; archive < grvArchives.size(); ++archive)
+	{
+		const auto path = findCaseInsensitive(assetRoot, std::string(grvArchives[archive]) + ".RL");
+		if (!path) continue;
+		const auto entries = parseRLFile(*path, false);
+		if (!entries) continue;
+		auto &names = (*resources)[archive];
+		names.reserve((std::min)(entries->size(), size_t{1024}));
+		for (size_t i = 0; i < entries->size() && i < 1024; ++i)
+		{
+			std::array<char, 13> name{};
+			std::copy_n((*entries)[i].filename.begin(),
+				(std::min)(size_t{12}, (*entries)[i].filename.size()), name.begin());
+			names.push_back(name);
+		}
+	}
+	runtime.resources_ = std::move(resources);
 	runtime.saveConvention_ = saveConvention;
 	runtime.microscopeFlavor_ = microscopeFlavor;
 	runtime.hotspotConvention_ = hotspotConvention;
@@ -603,16 +634,11 @@ GrvRuntime::resolveVideoName(std::string_view name) const
 	const std::string context = asciiLower(scriptPath_.stem().string());
 	for (size_t archiveIndex = 0; archiveIndex < grvArchives.size(); ++archiveIndex)
 	{
-		auto rlPath = findCaseInsensitive(
-			assetRoot_, std::string(grvArchives[archiveIndex]) + ".RL");
-		if (!rlPath)
-			continue;
-		const auto entries = parseRLFile(*rlPath, false);
-		if (!entries)
-			continue;
-		for (size_t entryIndex = 0; entryIndex < entries->size() && entryIndex < 0x400; ++entryIndex)
+		if (!resources_) continue;
+		const auto &entries = (*resources_)[archiveIndex];
+		for (size_t entryIndex = 0; entryIndex < entries.size(); ++entryIndex)
 		{
-			const std::string_view filename = (*entries)[entryIndex].filename;
+			const std::string_view filename = entries[entryIndex].data();
 			if (filename.empty())
 				continue;
 			const auto dot = filename.find('.');
@@ -648,6 +674,7 @@ std::string GrvRuntime::unimplementedOpcode(uint8_t raw, uint16_t pc) const
 
 std::expected<bool, std::string> GrvRuntime::executeUntilInputLoop(uint16_t entry)
 {
+	++inputGeneration_;
 	size_t pc = entry;
 	for (size_t steps = 0; steps < 100000 && pc < bytes_.size(); ++steps)
 	{
@@ -656,6 +683,7 @@ std::expected<bool, std::string> GrvRuntime::executeUntilInputLoop(uint16_t entr
 		// pacing counter starts. Scripts use it for deterministic "random" ambient
 		// dialogue; LI.GRV resets and tests it to schedule the telescope taunts.
 		++variables_[0x103];
+		++inputGeneration_;
 		const uint8_t raw = bytes_[pc];
 		const uint8_t op = raw & 0x7f;
 		const size_t varBytes = (raw & 0x80) ? 1 : 2;
@@ -663,7 +691,8 @@ std::expected<bool, std::string> GrvRuntime::executeUntilInputLoop(uint16_t entr
 		if (!endResult || *endResult <= pc || *endResult > bytes_.size())
 			return std::unexpected(std::format("Truncated GRV instruction at 0x{:04X}", pc));
 		const size_t next = *endResult;
-		consoleLogf("GRV",
+		if (consoleWants("GRV_TRACE"))
+			consoleLogf("GRV_TRACE",
 			"{}+0x{:04X} step={} raw=0x{:02X} op=0x{:02X} next=0x{:04X} "
 			"depth={} loop=0x{:04X} video-flags=0x{:04X} bytes=[{}]",
 			scriptPath_.filename().string(), pc, steps, raw, op, next,
@@ -1330,6 +1359,26 @@ std::optional<size_t> GrvRuntime::inputInstructionNext(size_t pc) const
 	return *end;
 }
 
+void GrvRuntime::cacheInputInstructions() const
+{
+	if (cachedInputGeneration_ == inputGeneration_)
+		return;
+	cachedInputGeneration_ = inputGeneration_;
+	cachedInputInstructions_.clear();
+	cachedInputError_.reset();
+	if (!activeLoop_ || activeLoop_ >= bytes_.size() || ended_)
+		return;
+	size_t pc = activeLoop_ + 1;
+	for (size_t steps = 0; steps < 100000 && pc < bytes_.size(); ++steps)
+	{
+		const auto next = inputInstructionNext(pc);
+		if (!next) { cachedInputError_ = pc; return; }
+		cachedInputInstructions_.push_back(pc);
+		if ((bytes_[pc] & 0x7f) == 0x13) return;
+		pc = *next;
+	}
+}
+
 std::expected<std::optional<GrvTransition>, std::string>
 GrvRuntime::handleKey(uint8_t key)
 {
@@ -1337,13 +1386,10 @@ GrvRuntime::handleKey(uint8_t key)
 		key >= 0x20 && key < 0x7f ? static_cast<char>(key) : '?', activeLoop_);
 	if (!activeLoop_ || activeLoop_ >= bytes_.size() || ended_)
 		return std::optional<GrvTransition>{};
-	size_t pc = activeLoop_ + 1;
-	for (size_t steps = 0; steps < 100000 && pc < bytes_.size(); ++steps)
+	cacheInputInstructions();
+	for (const size_t pc : cachedInputInstructions_)
 	{
 		const uint8_t op = bytes_[pc] & 0x7f;
-		const auto next = inputInstructionNext(pc);
-		if (!next)
-			return std::unexpected(std::format("Truncated input loop at 0x{:04X}", pc));
 		if (op == 0x13)
 			return std::optional<GrvTransition>{};
 		if (op == 0x0c && bytes_[pc + 1] == key)
@@ -1353,8 +1399,9 @@ GrvRuntime::handleKey(uint8_t key)
 				return std::unexpected(transition.error());
 			return std::optional<GrvTransition>{*transition};
 		}
-		pc = *next;
 	}
+	if (cachedInputError_)
+		return std::unexpected(std::format("Truncated input loop at 0x{:04X}", *cachedInputError_));
 	return std::unexpected("GRV key scan did not reach INPUTLOOPEND");
 }
 
@@ -1382,40 +1429,40 @@ std::optional<GrvHotspotView> GrvRuntime::hotspotAtCanonical(uint16_t x, uint16_
 {
 	if (!activeLoop_ || activeLoop_ >= bytes_.size() || ended_)
 		return std::nullopt;
-	size_t pc = activeLoop_ + 1;
-	for (size_t steps = 0; steps < 100000 && pc < bytes_.size(); ++steps)
+	cacheInputInstructions();
+	const auto persistent = persistentHotspotAt(x, y);
+	for (const size_t pc : cachedInputInstructions_)
 	{
 		const uint8_t op = bytes_[pc] & 0x7f;
-		const auto next = inputInstructionNext(pc);
-		if (!next)
-			return std::nullopt;
 		if (op == 0x13)
-			return persistentHotspotAt(x, y);
+			return persistent;
 		const bool hotspot = op == 0x0d || (op >= 0x0e && op <= 0x12) ||
 			op == 0x30 || op == 0x3b || op == 0x53;
 		if (hotspot)
 		{
-			GrvHotspotView view(bytes_.subspan(pc, *next - pc),
+			// All view accessors use fixed validated instruction fields.
+			GrvHotspotView view(bytes_.subspan(pc),
 				static_cast<uint16_t>(pc), hotspotConvention_);
 			if (view.contains(x, y))
 				return view;
 		}
-		if (hotspotConvention_ == GrvHotspotConvention::Dos)
-			if (const auto persistent = persistentHotspotAt(x, y))
-				return persistent;
-		pc = *next;
+		if (hotspotConvention_ == GrvHotspotConvention::Dos && persistent)
+			return persistent;
 	}
 	return std::nullopt;
 }
 
 std::optional<uint16_t> GrvRuntime::topBarTarget() const
 {
-	// The cropped top bar is exposed by the menu action at its native center.
-	// Use the same branch traversal, disabled-edge checks and priority as clicks.
-	const auto top = hotspotAtCanonical(320, 0);
-	if (top && top->top() == 0 && top->bottom() < 80)
-		return top->target();
-	return std::nullopt;
+	if (cachedTopBarGeneration_ != inputGeneration_)
+	{
+		cachedTopBarGeneration_ = inputGeneration_;
+		cachedTopBarTarget_.reset();
+		const auto top = hotspotAtCanonical(320, 0);
+		if (top && top->top() == 0 && top->bottom() < 80)
+			cachedTopBarTarget_ = top->target();
+	}
+	return cachedTopBarTarget_;
 }
 
 std::optional<GrvHotspotView> GrvRuntime::hotspotAt(
@@ -1471,22 +1518,12 @@ std::optional<GrvResource> GrvRuntime::resolve(uint16_t ref) const
 	if (archiveIndex >= grvArchives.size())
 		return std::nullopt;
 	const auto archive = grvArchives[archiveIndex];
-	std::filesystem::path path = assetRoot_ / (std::string(archive) + ".RL");
-	if (!std::filesystem::exists(path))
-	{
-		path.replace_extension(".rl");
-		if (!std::filesystem::exists(path))
-			return std::nullopt;
-	}
-	std::ifstream file(path, std::ios::binary);
-	if (!file.seekg(static_cast<std::streamoff>(entryIndex * 20)))
+	if (!resources_ || entryIndex >= (*resources_)[archiveIndex].size())
 		return std::nullopt;
 	GrvResource result;
 	result.archive = archive;
-	if (!file.read(result.filename.data(), 12))
-		return std::nullopt;
-	result.filename[12] = '\0';
-	consoleLogf("RESOURCE", "resolve ref=0x{:04X} archive={} index={} -> {}",
+	result.filename = (*resources_)[archiveIndex][entryIndex];
+	consoleLogf("VDX_TRACE", "resolve ref=0x{:04X} archive={} index={} -> {}",
 		ref, archive, entryIndex, result.name());
 	return result;
 }

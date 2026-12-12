@@ -2,6 +2,8 @@
 #define VULKAN_H
 
 #include <vector>
+#include <array>
+#include "render.h"
 #include <vulkan/vulkan.h>
 
 //
@@ -26,6 +28,26 @@ struct VulkanContext
     std::vector<VkSemaphore> renderFinishedSemaphores;
     VkFence inFlightFences[MAX_FRAMES_IN_FLIGHT]{};
     VkCommandBuffer commandBuffers[MAX_FRAMES_IN_FLIGHT]{};
+    // Optional completion tracking; WSI acquire/present remain binary.
+    VkSemaphore graphicsTimeline{};
+    PFN_vkWaitSemaphoresKHR waitSemaphores{};
+    uint64_t submittedTimelineValue = 0;
+    uint64_t frameTimelineValues[MAX_FRAMES_IN_FLIGHT]{};
+    VkQueue transferQueue{};
+    uint32_t transferQueueFamily = 0;
+    VkCommandPool transferCommandPool{};
+    VkCommandBuffer transferCommandBuffers[MAX_FRAMES_IN_FLIGHT]{};
+    VkSemaphore transferFinished[MAX_FRAMES_IN_FLIGHT]{};
+    bool transferPending[MAX_FRAMES_IN_FLIGHT]{};
+    bool dedicatedTransfer = false;
+    // Optional presentation telemetry, in nanoseconds; no scheduled pacing.
+    PFN_vkGetPastPresentationTimingGOOGLE getPastPresentationTiming{};
+    PFN_vkGetRefreshCycleDurationGOOGLE getRefreshCycleDuration{};
+    uint32_t nextPresentId = 1;
+    uint64_t refreshDurationNs = 0;
+    uint64_t lastActualPresentNs = 0;
+    uint64_t lastPresentIntervalNs = 0;
+    uint64_t lastPresentMarginNs = 0;
     uint32_t currentFrame = 0;
     uint32_t acquiredImageIndex = 0;
     bool swapchainNeedsRebuild = false;
@@ -43,6 +65,9 @@ struct VulkanContext
     uint32_t graphicsQueueFamily = 0;
     std::vector<uint8_t> previousFrameData[MAX_FRAMES_IN_FLIGHT];
     bool forceFullUpdate[MAX_FRAMES_IN_FLIGHT] = {true, true};
+    bool indexedInput[MAX_FRAMES_IN_FLIGHT]{};
+    std::array<uint32_t, 256> previousPalettes[MAX_FRAMES_IN_FLIGHT]{};
+    VideoUploadState indexedUploads[MAX_FRAMES_IN_FLIGHT];
     uint32_t textureWidth = 0;
     uint32_t textureHeight = 0;
     // Prepared copy regions for this frame (row-batched when possible)
@@ -59,6 +84,7 @@ struct VulkanContext
     void* mappedRGBInput{};
     VkDeviceSize rgbInputBufferSize{};
     VkDeviceSize rgbInputFrameStride{};
+    bool inputBufferIndexed = false;
     bool doCompute = false;                 // set per-frame if compute should run
     
     // --- GPU raycasting pipeline ---
@@ -66,29 +92,27 @@ struct VulkanContext
     VkPipelineLayout raycastPipelineLayout{};
     VkPipeline raycastPipeline{};
     VkDescriptorPool raycastDescPool{};
-    VkDescriptorSet raycastDescSet{};
-    VkBuffer tileMapBuffer{};                // device-local storage buffer for tile map
-    VkDeviceMemory tileMapBufferMemory{};
-    VkDeviceSize tileMapBufferSize{};
-    uint32_t lastMapWidth = 0;
-    uint32_t lastMapHeight = 0;
-    // Buffer holds tiles + fog-of-war explored flags (double the tile data);
-    // revision tracking avoids redundant re-uploads.
-    uint64_t uploadedExploredRevision = 0;
-
-    // Persistent upload ring; each slot is writable only after its frame fence.
+    VkDescriptorSet raycastDescSets[MAX_FRAMES_IN_FLIGHT]{};
+    // Each upload/descriptor slot retires with its graphics completion value.
+    // Transfer writes can overlap the other slot's compute reads.
+    struct RaycastSlot {
+        VkBuffer tileMapBuffer{};
+        VkDeviceMemory tileMapBufferMemory{};
+        VkDeviceSize tileMapBufferSize{};
+        VkBuffer edgeOffsetsBuffer{};
+        VkDeviceMemory edgeOffsetsBufferMemory{};
+        VkDeviceSize edgeOffsetsBufferSize{};
+        uint32_t lastMapWidth = 0, lastMapHeight = 0;
+        uint64_t uploadedExploredRevision = 0;
+        const void *uploadedMap = nullptr;
+        bool raycastIntroWasActive = false;
+        bool descriptorsDirty = true;
+    } raycastSlots[MAX_FRAMES_IN_FLIGHT];
     VkBuffer raycastUploadBuffer{};
     VkDeviceMemory raycastUploadMemory{};
     void *mappedRaycastUpload{};
     VkDeviceSize raycastUploadStride{};
-    const void *uploadedMap = nullptr;
-    bool raycastIntroWasActive = false;
 
-    // Megatexture edge-offset lookup (mapWidth*mapHeight*4 entries of uint32)
-    VkBuffer edgeOffsetsBuffer{};
-    VkDeviceMemory edgeOffsetsBufferMemory{};
-    VkDeviceSize edgeOffsetsBufferSize{};
-    bool raycastDescriptorsDirty = true;
 };
 
 extern VulkanContext vkCtx;

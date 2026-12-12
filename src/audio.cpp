@@ -22,6 +22,7 @@
 #endif
 
 #include "audio.h"
+#include "simd_pixels.h"
 #include "game.h"
 #include "config.h"
 #include "console.h"
@@ -418,9 +419,70 @@ static void wavPlayImpl(std::shared_ptr<const std::vector<uint8_t>> audioData,
                                        const double sourceStep = static_cast<double>(format.sampleRate) / static_cast<double>(session.outputSampleRate);
 
                                        float rearFiltered = 0.0f;
-                                       auto renderFrames = [&](BYTE* dst, UINT32 frameCount) -> bool
+                                       const uint8_t *sourceBytes = audioData->data();
+                                       const uint16_t rightChannel = format.channels > 1 ? 1 : 0;
+                                       auto renderTypedFrames = [&]<unsigned bits, unsigned channels>(BYTE* dst, UINT32 frameCount) -> bool
                                        {
                                            int16_t* out = reinterpret_cast<int16_t*>(dst);
+                                           const float volume = g_pcmRuntimeVolume.load(std::memory_order_relaxed);
+                                           const float rear = g_spatialRear.load(std::memory_order_relaxed);
+                                           const float spatialLeft = g_spatialLeft.load(std::memory_order_relaxed);
+                                           const float spatialRight = g_spatialRight.load(std::memory_order_relaxed);
+                                           auto sampleAt = [&](size_t sourceFrame, uint16_t channel) -> float
+                                           {
+                                               if constexpr (bits == 0)
+                                                   return decodePcmSample(*audioData, format, sourceFrame, channel);
+                                               else
+                                               {
+                                                   // The frame cursor and complete-frame count are checked
+                                                   // before this reader is called; no per-sample bounds or
+                                                   // format branches are needed for supported layouts.
+                                                   const size_t byteIndex = (sourceFrame * channels + channel) * (bits / 8);
+                                                   if constexpr (bits == 8)
+                                                       return (static_cast<int>(sourceBytes[byteIndex]) - 128) / 128.0f;
+                                                   else
+                                                   {
+                                                       int16_t sample = 0;
+                                                       std::memcpy(&sample, sourceBytes + byteIndex, sizeof(sample));
+                                                       return static_cast<float>(sample) / 32768.0f;
+                                                   }
+                                               }
+                                           };
+                                           if (!spatial)
+                                           {
+                                               UINT32 frame = 0;
+                                               while (frame < frameCount && sourceFramePosition < static_cast<double>(totalSourceFrames))
+                                               {
+                                                   alignas(32) float left0[8], right0[8], left1[8], right1[8], fractions[8];
+                                                   size_t count = 0;
+                                                   for (; count < 8 && frame + count < frameCount &&
+                                                       sourceFramePosition < static_cast<double>(totalSourceFrames); ++count)
+                                                   {
+                                                       const size_t first = static_cast<size_t>(sourceFramePosition);
+                                                       const size_t second = std::min(first + 1, totalSourceFrames - 1);
+                                                       fractions[count] = static_cast<float>(sourceFramePosition - static_cast<double>(first));
+                                                       left0[count] = sampleAt(first, 0);
+                                                       left1[count] = sampleAt(second, 0);
+                                                       if constexpr (channels == 1)
+                                                       {
+                                                           right0[count] = left0[count];
+                                                           right1[count] = left1[count];
+                                                       }
+                                                       else
+                                                       {
+                                                           right0[count] = sampleAt(first, rightChannel);
+                                                           right1[count] = sampleAt(second, rightChannel);
+                                                       }
+                                                       // Preserve the original sequential double phase additions.
+                                                       sourceFramePosition += sourceStep;
+                                                   }
+                                                   interpolatePcmBatch(left0,right0,left1,right1,fractions,volume,out+frame*2u,count);
+                                                   frame += static_cast<UINT32>(count);
+                                               }
+                                               if (frame < frameCount)
+                                                   std::memset(out+frame*2u,0,static_cast<size_t>(frameCount-frame)*sizeof(int16_t)*2u);
+                                               return sourceFramePosition < static_cast<double>(totalSourceFrames);
+                                           }
                                            for (UINT32 frame = 0; frame < frameCount; ++frame)
                                            {
                                                if (sourceFramePosition >= static_cast<double>(totalSourceFrames))
@@ -430,26 +492,32 @@ static void wavPlayImpl(std::shared_ptr<const std::vector<uint8_t>> audioData,
                                                }
 
                                                const size_t frameIndex = static_cast<size_t>(sourceFramePosition);
-                                               const size_t nextFrameIndex = std::min(frameIndex + 1, totalSourceFrames ? totalSourceFrames - 1 : 0);
+                                               const size_t nextFrameIndex = std::min(frameIndex + 1, totalSourceFrames - 1);
                                                const float frac = static_cast<float>(sourceFramePosition - static_cast<double>(frameIndex));
 
-                                               const float left0 = decodePcmSample(*audioData, format, frameIndex, 0);
-                                               const float right0 = decodePcmSample(*audioData, format, frameIndex, format.channels > 1 ? 1 : 0);
-                                               const float left1 = decodePcmSample(*audioData, format, nextFrameIndex, 0);
-                                               const float right1 = decodePcmSample(*audioData, format, nextFrameIndex, format.channels > 1 ? 1 : 0);
+                                               const float left0 = sampleAt(frameIndex, 0);
+                                               const float left1 = sampleAt(nextFrameIndex, 0);
+                                               float right0, right1;
+                                               if constexpr (channels == 1)
+                                               {
+                                                   right0 = left0;
+                                                   right1 = left1;
+                                               }
+                                               else
+                                               {
+                                                   right0 = sampleAt(frameIndex, rightChannel);
+                                                   right1 = sampleAt(nextFrameIndex, rightChannel);
+                                               }
 
-                                               const float volume =
-                                                   g_pcmRuntimeVolume.load(std::memory_order_relaxed);
                                                float left = (left0 + (left1 - left0) * frac) * volume;
                                                float right = (right0 + (right1 - right0) * frac) * volume;
 
                                                if (spatial)
                                                {
                                                    const float mono = (left+right)*0.5f;
-                                                   const float rear = g_spatialRear.load(std::memory_order_relaxed);
                                                    rearFiltered += (0.65f-0.53f*rear)*(mono-rearFiltered);
-                                                   left = rearFiltered*g_spatialLeft.load(std::memory_order_relaxed);
-                                                   right = rearFiltered*g_spatialRight.load(std::memory_order_relaxed);
+                                                   left = rearFiltered*spatialLeft;
+                                                   right = rearFiltered*spatialRight;
                                                }
                                                out[frame * 2u + 0u] = static_cast<int16_t>(std::clamp(left * 32767.0f, -32768.0f, 32767.0f));
                                                out[frame * 2u + 1u] = static_cast<int16_t>(std::clamp(right * 32767.0f, -32768.0f, 32767.0f));
@@ -457,6 +525,25 @@ static void wavPlayImpl(std::shared_ptr<const std::vector<uint8_t>> audioData,
                                            }
 
                                            return sourceFramePosition < static_cast<double>(totalSourceFrames);
+                                       };
+
+                                       auto renderFrames = [&](BYTE* dst, UINT32 frameCount) -> bool
+                                       {
+                                           if (format.bitsPerSample == 8)
+                                           {
+                                               if (format.channels == 1)
+                                                   return renderTypedFrames.template operator()<8, 1>(dst, frameCount);
+                                               if (format.channels == 2)
+                                                   return renderTypedFrames.template operator()<8, 2>(dst, frameCount);
+                                           }
+                                           else if (format.bitsPerSample == 16)
+                                           {
+                                               if (format.channels == 1)
+                                                   return renderTypedFrames.template operator()<16, 1>(dst, frameCount);
+                                               if (format.channels == 2)
+                                                   return renderTypedFrames.template operator()<16, 2>(dst, frameCount);
+                                           }
+                                           return renderTypedFrames.template operator()<0, 0>(dst, frameCount);
                                        };
 
                                        BYTE* pData = nullptr;
@@ -705,6 +792,7 @@ bool redbookPlayOgg(const std::filesystem::path& path)
                 auto renderFrames = [&](BYTE* destination, UINT32 frameCount)
                 {
                     int16_t* output = reinterpret_cast<int16_t*>(destination);
+                    const float volume = musicPlaybackVolume();
                     for (UINT32 frame = 0; frame < frameCount; ++frame)
                     {
                         if (!sourceAvailable)
@@ -718,7 +806,6 @@ bool redbookPlayOgg(const std::filesystem::path& path)
 						// Ogg is the modern replacement for Red Book *music*. Apply the
 						// same VDX-dialogue duck used by every XMI backend; embedded VDX
 						// PCM is rendered by wavPlay() and remains at its own 100% gain.
-						const float volume = musicPlaybackVolume();
                         output[frame * 2u] = static_cast<int16_t>(std::clamp(
                             sourceLeft * volume * 32767.0f, -32768.0f, 32767.0f));
                         output[frame * 2u + 1u] = static_cast<int16_t>(std::clamp(

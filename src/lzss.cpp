@@ -1,14 +1,25 @@
 #include "lzss.h"
 
-std::expected<std::vector<uint8_t>, std::string> lzssDecompressChecked(
+#include <algorithm>
+#include <cstring>
+
+std::expected<size_t, std::string> lzssDecompressInto(
     std::span<const uint8_t> input, uint8_t lengthMask, uint8_t lengthBits,
-    size_t maximumOutput)
+    std::vector<uint8_t> &scratch, size_t maximumOutput)
 {
     if (lengthBits == 0 || lengthBits > 8)
         return std::unexpected("Invalid LZSS length bit count");
 
-    std::vector<uint8_t> output;
-    output.reserve(input.size() > maximumOutput / 4 ? maximumOutput : input.size() * 4);
+    size_t size = 0;
+    auto ensure = [&](size_t count) {
+        if (count <= scratch.size())
+            return;
+        const size_t grown = scratch.size() > maximumOutput / 2
+            ? maximumOutput : scratch.size() * 2;
+        scratch.resize((std::max)(count, grown));
+    };
+    // Retain the high-water allocation and initialized size across chunks.
+    // Only the returned prefix contains this chunk's decoded bytes.
     size_t pos = 0;
     while (pos < input.size())
     {
@@ -17,9 +28,10 @@ std::expected<std::vector<uint8_t>, std::string> lzssDecompressChecked(
         {
             if (flags & 1)
             {
-                if (output.size() == maximumOutput)
+                if (size == maximumOutput)
                     return std::unexpected("LZSS output exceeds safety limit");
-                output.push_back(input[pos++]);
+                ensure(size + 1);
+                scratch[size++] = input[pos++];
                 continue;
             }
             if (input.size() - pos < 2)
@@ -27,23 +39,52 @@ std::expected<std::vector<uint8_t>, std::string> lzssDecompressChecked(
             const unsigned token = input[pos] | (unsigned(input[pos + 1]) << 8);
             pos += 2;
             if (!token)
-                return output;
+                return size;
 
-            const size_t length = (token & lengthMask) + 3u;
-            if (length > maximumOutput - output.size())
+            size_t length = (token & lengthMask) + 3u;
+            if (length > maximumOutput - size)
                 return std::unexpected("LZSS output exceeds safety limit");
             size_t distance = token >> lengthBits;
-            // A zero-distance nonterminal token read the oldest byte in the
-            // former ring buffer. Preserve that fallback and zero-filled history.
             if (!distance)
                 distance = size_t{1} << (16 - lengthBits);
-            for (size_t i = 0; i < length; ++i)
+            ensure(size + length);
+            uint8_t *out = scratch.data();
+            // The native history starts zero-filled. A reference can start in
+            // that history and then cross into bytes produced by this chunk.
+            if (distance > size)
             {
-                const uint8_t value = distance <= output.size() ?
-                    output[output.size() - distance] : 0;
-                output.push_back(value);
+                const size_t zeros = (std::min)(distance - size, length);
+                std::memset(out + size, 0, zeros);
+                size += zeros;
+                length -= zeros;
             }
+            if (!length)
+                continue;
+            if (distance >= length)
+                std::memcpy(out + size, out + size - distance, length);
+            else if (distance == 1)
+                std::memset(out + size, out[size - 1], length);
+            else
+                for (size_t copied = 0; copied < length;)
+                {
+                    const size_t count = (std::min)(distance, length - copied);
+                    std::memcpy(out + size + copied, out + size + copied - distance, count);
+                    copied += count;
+                }
+            size += length;
         }
     }
     return std::unexpected("LZSS stream has no end marker");
+}
+
+std::expected<std::vector<uint8_t>, std::string> lzssDecompressChecked(
+    std::span<const uint8_t> input, uint8_t lengthMask, uint8_t lengthBits,
+    size_t maximumOutput)
+{
+    std::vector<uint8_t> output;
+    const auto size = lzssDecompressInto(input, lengthMask, lengthBits, output, maximumOutput);
+    if (!size)
+        return std::unexpected(size.error());
+    output.resize(*size);
+    return output;
 }

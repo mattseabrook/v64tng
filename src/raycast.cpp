@@ -6,7 +6,6 @@
 #include <vector>
 #include <array>
 #include <numbers>  // C++20 std::numbers::pi
-#include <functional>
 #include <mutex>
 #include <condition_variable>
 #include <barrier>
@@ -39,6 +38,94 @@ struct RaycastConfig
     float baseTorchRange = 6.0f;
 };
 static RaycastConfig g_rayConfig;
+
+struct CpuRaycastSample
+{
+    float angleOffset = 0.0f;
+    float cosCorrection = 1.0f;
+    float directionX = 1.0f;
+    float directionY = 0.0f;
+};
+
+struct CpuRaycastCache
+{
+    int width = 0;
+    int height = 0;
+    int supersample = 0;
+    int vignetteRows = 0;
+    float fovTangent = 0.0f;
+    float falloff = 0.0f;
+    float angle = 0.0f;
+    float angleCos = 1.0f;
+    float angleSin = 0.0f;
+    // Columns are contiguous so each worker walks its own cache lines.
+    std::vector<float> vignette;
+    std::vector<CpuRaycastSample> samples;
+};
+static CpuRaycastCache g_cpuRaycastCache;
+
+// Called by the main thread before dispatch; workers only read these arrays.
+static void prepareCpuRaycastCache(const RaycastPlayer &player, int width,
+    int height, int supersample)
+{
+    auto &cache = g_cpuRaycastCache;
+    const float tangent = std::tan(player.fov * 0.5f * g_rayConfig.fovMul);
+    const bool projectionChanged = cache.width != width ||
+        cache.supersample != supersample || cache.fovTangent != tangent;
+    if (cache.width != width || cache.height != height ||
+        cache.falloff != g_rayConfig.falloffMul)
+    {
+        const float halfW = width * 0.5f, halfH = height * 0.5f;
+        const float radius = std::sqrt(halfW * halfW + halfH * halfH);
+        // Mirror the exact radial factors instead of quantizing them. The X
+        // cursor is integer-centred; Y is sampled at pixel centres.
+        const int columns = width / 2 + 1;
+        cache.vignetteRows = (height + 1) / 2;
+        cache.vignette.resize(static_cast<size_t>(columns) * cache.vignetteRows);
+        for (int x = 0; x < columns; ++x)
+        {
+            const float dx = static_cast<float>(x) - halfW;
+            auto *column = cache.vignette.data() + static_cast<size_t>(x) * cache.vignetteRows;
+            for (int y = 0; y < cache.vignetteRows; ++y)
+            {
+                const float dy = static_cast<float>(y) + 0.5f - halfH;
+                const float distance = std::sqrt(dx * dx + dy * dy);
+                column[y] = std::max(0.0f,
+                    1.0f - (distance / radius) * g_rayConfig.falloffMul);
+            }
+        }
+    }
+    if (projectionChanged)
+    {
+        cache.samples.resize(static_cast<size_t>(width) * supersample);
+        for (int x = 0; x < width; ++x)
+            for (int sample = 0; sample < supersample; ++sample)
+            {
+                const float camera = 2.0f * (x + (sample + 0.5f) / supersample) / width - 1.0f;
+                const float viewX = camera * tangent;
+                auto &ray = cache.samples[static_cast<size_t>(x) * supersample + sample];
+                ray.angleOffset = std::atan(viewX);
+                ray.cosCorrection = 1.0f / std::sqrt(1.0f + viewX * viewX);
+            }
+    }
+    if (projectionChanged || cache.angle != player.angle)
+    {
+        cache.angleCos = std::cos(player.angle);
+        cache.angleSin = std::sin(player.angle);
+        for (auto &ray : cache.samples)
+        {
+            const float angle = player.angle + ray.angleOffset;
+            ray.directionX = std::cos(angle);
+            ray.directionY = std::sin(angle);
+        }
+    }
+    cache.width = width;
+    cache.height = height;
+    cache.supersample = supersample;
+    cache.fovTangent = tangent;
+    cache.falloff = g_rayConfig.falloffMul;
+    cache.angle = player.angle;
+}
 
 // Tile classification shared by the fog-of-war and map overlay code.
 // 0xF0-0xF3 are player-start markers (walkable), everything >= 0x01 else is solid.
@@ -120,7 +207,9 @@ static float basementLight(float distance, float range)
 struct ThreadPool
 {
     std::vector<std::jthread> workers;
-    std::vector<std::function<void()>> tasks;
+    using Task = void (*)(void *, int);
+    Task task = nullptr;
+    void *taskContext = nullptr;
     std::vector<std::exception_ptr> exceptions;
     std::mutex mtx;
     std::condition_variable cv_ready;   // workers wait on this for new tasks
@@ -138,7 +227,7 @@ struct ThreadPool
         // Build new pool
         threadCount = count;
         stopping = false;
-        tasks.resize(count);
+        exceptions.resize(count);
         generation = 0;
         // Reconstruct barrier for count+1 (workers + main thread)
         barrier.~barrier();
@@ -151,21 +240,22 @@ struct ThreadPool
                 std::uint64_t seenGeneration = 0;
                 while (true)
                 {
-                    std::function<void()> localTask;
+                    Task localTask = nullptr;
+                    void *localContext = nullptr;
                     {
                         std::unique_lock lk(mtx);
                         cv_ready.wait(lk, [this, seenGeneration] { return stopping || generation != seenGeneration; });
                         if (stopping)
                             return;
-                        localTask = std::move(tasks[i]);
-                        tasks[i] = nullptr;
+                        localTask = task;
+                        localContext = taskContext;
                         seenGeneration = generation;
                     }
                     if (localTask)
                     {
                         try
                         {
-                            localTask();
+                            localTask(localContext, static_cast<int>(i));
                         }
                         catch (...)
                         {
@@ -180,17 +270,19 @@ struct ThreadPool
         }
     }
 
-    void dispatch(unsigned int count, std::function<void(int)> work)
+    template <typename Work>
+    void dispatch(unsigned int count, Work &work)
     {
         ensureThreadCount(count);
         {
             std::lock_guard lk(mtx);
-            exceptions.assign(count, nullptr);
-            for (unsigned int i = 0; i < count; ++i)
-            {
-                int idx = static_cast<int>(i);
-                tasks[i] = [idx, &work] { work(idx); };
-            }
+            std::fill(exceptions.begin(), exceptions.end(), nullptr);
+            // Dispatch is synchronous: the caller's functor stays alive until
+            // every worker has reached the completion barrier.
+            taskContext = &work;
+            task = [](void *context, int index) {
+                (*static_cast<Work *>(context))(index);
+            };
             ++generation;
         }
         cv_ready.notify_all();
@@ -214,6 +306,8 @@ struct ThreadPool
         }
         cv_ready.notify_all();
         workers.clear(); // joins all jthreads
+        task = nullptr;
+        taskContext = nullptr;
         threadCount = 0;
     }
 
@@ -461,15 +555,15 @@ void accumulateColumn(int x,
                       int screenH,
                       float halfW,
                       float halfH,
-                      float maxRadius,
+                      const float *screenFactors,
                       float torchRange,
+                      float fovTangent,
                       std::vector<float> &acc_r,
                       std::vector<float> &acc_g,
                       std::vector<float> &acc_b)
 {
     // Use cached config values (read once per frame, not per pixel)
     const float visualScale = g_rayConfig.visualScale;
-    const float falloffMul = g_rayConfig.falloffMul;
     
     // Wall rendering parameters (only used if hitWall is true)
     float perpWallDist = 0.0f;
@@ -481,9 +575,7 @@ void accumulateColumn(int x,
     {
         perpWallDist = std::max(
             hit.distance * hit.cosCorr / visualScale, 0.01f);
-        const float halfFovTan = std::max(
-            std::tan(state.raycast.player.fov * 0.5f * g_rayConfig.fovMul),
-            0.001f);
+        const float halfFovTan = std::max(fovTangent, 0.001f);
         float lineHeight =
             static_cast<float>(screenH) / (perpWallDist * halfFovTan);
         drawStart = halfH - lineHeight / 2.0f;
@@ -510,29 +602,38 @@ void accumulateColumn(int x,
         if (count == 1 || count == 3 || (count == 2 && a == d))
         {
             const float dx=float(vx)-state.raycast.player.x, dy=float(vy)-state.raycast.player.y;
-            const float angle=state.raycast.player.angle;
-            const float depth=dx*std::cos(angle)+dy*std::sin(angle);
-            const float side=-dx*std::sin(angle)+dy*std::cos(angle);
+            const float depth=dx*g_cpuRaycastCache.angleCos+dy*g_cpuRaycastCache.angleSin;
+            const float side=-dx*g_cpuRaycastCache.angleSin+dy*g_cpuRaycastCache.angleCos;
             if (depth > 0.001f)
             {
-                const float projected=halfW+halfW*side/(depth*std::tan(state.raycast.player.fov*0.5f*g_rayConfig.fovMul));
+                const float projected=halfW+halfW*side/(depth*fovTangent);
                 cornerLine=std::floor(projected) == float(x);
             }
         }
     }
 
+    const float wallSpan = std::max(1.0f, drawEnd - drawStart);
+    const float wallHeight = 2.0f * visualScale;
+    float wallU = 0.0f, wallFootprint = 0.0f;
+    if (hit.hitWall)
+    {
+        const bool vertical = (hit.side & 1) != 0;
+        const float wx = vertical ? float(hit.mapX)+(hit.side == 1 ? 1.0f : 0.0f)
+            : float(hit.mapX)+hit.wallX;
+        const float wy = vertical ? float(hit.mapY)+hit.wallX
+            : float(hit.mapY)+(hit.side == 2 ? 1.0f : 0.0f);
+        wallU = wx + wy;
+        wallFootprint = std::max(wallHeight / wallSpan, hit.distance * fovTangent / halfW);
+    }
+
     for (int y = 0; y < screenH; ++y)
     {
         float yf = static_cast<float>(y) + 0.5f; // Pixel center
-        float dx = static_cast<float>(x) - halfW;
-        float dy = yf - halfH;
-        float screenDist = std::sqrt(dx * dx + dy * dy);
-        // Use cached falloff value (was previously shadowed and read from config per-pixel)
-        float screenFactor = std::max(0.0f, 1.0f - (screenDist / maxRadius) * falloffMul);
+        const float screenFactor = screenFactors[std::min(y, screenH - 1 - y)];
 
         const float planeDistance = halfH*visualScale /
             (std::max(std::abs(yf-halfH),0.5f) *
-             std::max(std::tan(state.raycast.player.fov*0.5f*g_rayConfig.fovMul),0.001f)*hit.cosCorr);
+             std::max(fovTangent,0.001f)*hit.cosCorr);
         const float planeLight = basementLight(planeDistance,torchRange);
         const float ceilingR = 35.0f*planeLight;
         const float ceilingG = 28.0f*planeLight;
@@ -588,20 +689,11 @@ void accumulateColumn(int x,
             
             // Compute per-pixel foundation stone color
             // Map screen y to [0..1] along the wall segment
-            float v = (yf - drawStart) / std::max(1.0f, (drawEnd - drawStart));
+            float v = (yf - drawStart) / wallSpan;
             v = std::max(0.0f, std::min(1.0f, v));
 
-            const bool vertical = (hit.side & 1) != 0;
-            const float wx = vertical ? float(hit.mapX)+(hit.side == 1 ? 1.0f : 0.0f)
-                : float(hit.mapX)+hit.wallX;
-            const float wy = vertical ? float(hit.mapY)+hit.wallX
-                : float(hit.mapY)+(hit.side == 2 ? 1.0f : 0.0f);
-            const float u = wx+wy; // Identical on both faces of every corner.
-            const float height = 2.0f*visualScale;
-            const float footprint = std::max(height/std::max(1.0f,drawEnd-drawStart),
-                hit.distance*std::tan(state.raycast.player.fov*0.5f*g_rayConfig.fovMul)/halfW);
             const uint8_t wallR_px = static_cast<uint8_t>(
-                (cornerLine ? 88.0f : 255.0f*foundationStone(u,v*height,footprint))*lightFactor);
+                (cornerLine ? 88.0f : 255.0f*foundationStone(wallU,v*wallHeight,wallFootprint))*lightFactor);
             const uint8_t wallG_px = wallR_px, wallB_px = wallR_px;
             if (yf < drawStart + 1.0f)
             {
@@ -672,11 +764,10 @@ void renderChunk(const TileMap &tileMap,
 {
     const float halfWidth = screenWidth * 0.5f;
     const float halfHeight = screenHeight * 0.5f;
-    const float maxRadius = std::sqrt(halfWidth * halfWidth + halfHeight * halfHeight);
     // Use cached config values
     const float torchRange = g_rayConfig.baseTorchRange;
-    const float fovMul = g_rayConfig.fovMul;
-    const float fov = state.raycast.player.fov;
+    const float halfFovTan = g_cpuRaycastCache.fovTangent;
+    const float invSS = 1.0f / supersample;
 
     // Thread-local accumulators - reuse across columns to avoid allocations
     thread_local std::vector<float> accumR, accumG, accumB;
@@ -694,20 +785,18 @@ void renderChunk(const TileMap &tileMap,
         std::fill_n(accumG.begin(), screenHeight, 0.0f);
         std::fill_n(accumB.begin(), screenHeight, 0.0f);
         
+        const auto *screenFactors = g_cpuRaycastCache.vignette.data() +
+            static_cast<size_t>(std::min(x, screenWidth - x)) * g_cpuRaycastCache.vignetteRows;
         for (int sampleIdx = 0; sampleIdx < supersample; ++sampleIdx)
         {
-            float camX = 2.0f * (x + (sampleIdx + 0.5f) / supersample) / screenWidth - 1.0f;
-            const float halfFovTan = std::tan(fov * 0.5f * fovMul);
-            const float viewX = camX * halfFovTan;
-            float rayAngle = player.angle + std::atan(viewX);
-            float rayDirX = std::cos(rayAngle);
-            float rayDirY = std::sin(rayAngle);
+            const auto &ray = g_cpuRaycastCache.samples[static_cast<size_t>(x) * supersample + sampleIdx];
+            const float rayDirX = ray.directionX;
+            const float rayDirY = ray.directionY;
             RaycastHit hit = castRay(tileMap, player.x, player.y, rayDirX, rayDirY);
-            hit.cosCorr = 1.0f / std::sqrt(1.0f + viewX * viewX);
-            accumulateColumn(x, hit, rayDirX, rayDirY, screenHeight, halfWidth, halfHeight, maxRadius, torchRange, accumR, accumG, accumB);
+            hit.cosCorr = ray.cosCorrection;
+            accumulateColumn(x, hit, rayDirX, rayDirY, screenHeight, halfWidth, halfHeight, screenFactors, torchRange, halfFovTan, accumR, accumG, accumB);
         }
         // No mutex needed - each thread writes to distinct columns, no overlap
-        const float invSS = 1.0f / supersample;
         for (int y = 0; y < screenHeight; ++y)
         {
             size_t idx = static_cast<size_t>(y) * pitch + static_cast<size_t>(x) * 4;
@@ -762,24 +851,28 @@ void renderRaycastView(const TileMap &tileMap,
                        int w,
                        int h)
 {
+    if (!fb || w <= 0 || h <= 0)
+        return;
     // Cache config values once per frame (not per pixel)
     cacheConfigValues();
 
     // Update fog of war for the CPU render path
     updateFogOfWar();
     
-    const int ss = limitSupersample(g_rayConfig.supersample, w, h);
-    const unsigned int hwThreads = std::max(1u, std::thread::hardware_concurrency());
+    const int ss = std::max(1, limitSupersample(g_rayConfig.supersample, w, h));
+    prepareCpuRaycastCache(p, w, h, ss);
+    static const unsigned int hwThreads = std::max(1u, std::thread::hardware_concurrency());
     const int nThreads = std::min(static_cast<int>(hwThreads), std::max(1, w));
     const int chunk = (w + nThreads - 1) / nThreads;
     
-    g_threadPool.dispatch(static_cast<unsigned int>(nThreads), [&](int i) {
+    auto renderWorkers = [&](int i) {
         int s = i * chunk;
         int e = std::min(w, s + chunk);
         if (s >= e)
             return;
         renderChunk(tileMap, p, fb, pitch, w, h, ss, s, e);
-    });
+    };
+    g_threadPool.dispatch(static_cast<unsigned int>(nThreads), renderWorkers);
     
     compositeRaycastIntro(fb, pitch, w, h);
     drawCrosshair(fb, pitch, w, h);
@@ -1140,6 +1233,7 @@ Description:
 */
 void initRaycaster()
 {
+    shutdownVDXPrefetch();
     state.raycast.enabled = true;
     state.raycast.map = &basementMap;
     ++state.raycast.mapRevision;

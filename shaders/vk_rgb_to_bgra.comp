@@ -1,34 +1,41 @@
 #version 450
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-layout(std430, binding = 0) readonly buffer InRGB {
-    uint data[];
-};
-
+// Compatible RGB24 or packed R8 indices. The RGBA palette follows the
+// four-byte-aligned input payload, so one descriptor serves both paths.
+layout(std430, binding = 0) readonly buffer InPixels { uint data[]; };
 layout(binding = 1, rgba8) uniform writeonly image2D outImage;
-
 layout(push_constant) uniform PC {
     uint width;
     uint height;
+    uint indexedInput;
 } pc;
 
-// Load a single byte from the packed uint[] array
 uint loadByte(uint index)
 {
-    uint word = data[index >> 2];
-    uint shift = (index & 3u) * 8u;
-    return (word >> shift) & 0xFFu;
+    return (data[index >> 2] >> ((index & 3u) * 8u)) & 255u;
 }
 
 void main()
 {
     uvec2 gid = gl_GlobalInvocationID.xy;
     if (gid.x >= pc.width || gid.y >= pc.height) return;
-    uint pixIndex = gid.y * pc.width + gid.x;
-    uint base = pixIndex * 3u;
-    float r = float(loadByte(base + 0u)) / 255.0;
-    float g = float(loadByte(base + 1u)) / 255.0;
-    float b = float(loadByte(base + 2u)) / 255.0;
-    // The bound storage image is VK_FORMAT_R8G8B8A8_UNORM.
-    imageStore(outImage, ivec2(gid), vec4(r, g, b, 1.0));
+    uint pixel = gid.y * pc.width + gid.x;
+    uint r, g, b;
+    if (pc.indexedInput != 0u)
+    {
+        uint paletteWord = ((pc.width * pc.height + 3u) & ~3u) >> 2;
+        uint color = data[paletteWord + loadByte(pixel)];
+        r = color & 255u;
+        g = (color >> 8) & 255u;
+        b = (color >> 16) & 255u;
+    }
+    else
+    {
+        uint base = pixel * 3u;
+        r = loadByte(base);
+        g = loadByte(base + 1u);
+        b = loadByte(base + 2u);
+    }
+    imageStore(outImage, ivec2(gid), vec4(float(r)/255.0, float(g)/255.0, float(b)/255.0, 1.0));
 }

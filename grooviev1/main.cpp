@@ -1,12 +1,15 @@
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
-#include <wincodec.h>
+#else
+#include <sys/wait.h>
 #endif
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
+#include <cstdio>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -16,6 +19,7 @@
 #include <numeric>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <span>
@@ -35,6 +39,8 @@ namespace fs = std::filesystem;
 
 using RGB = RGBColor;
 
+enum class ImageSizing { Resize, Fit, Fill };
+
 struct Options
 {
     std::vector<std::string> framePaths;
@@ -51,6 +57,8 @@ struct Options
     size_t holdFrames = 0;
     int maxLocalPaletteUpdates = 32;
     bool rawInput = false;
+    ImageSizing sizing = ImageSizing::Resize;
+    bool stablePalette = false;
     bool compress = false;
     bool validate = true;
     uint8_t lengthMask = 0x7F;
@@ -77,6 +85,9 @@ struct EncodeStats
 
 static constexpr int kGroovieWidth = 640;
 static constexpr int kGroovieMaxHeight = 480;
+// DOS reads the payload and, when it fits, the next eight-byte header in
+// one 16-bit read. Keep that combined count representable too.
+static constexpr size_t kDosDeltaBudget = UINT16_MAX - 8;
 
 static bool isValidGroovieGeometry(int width, int height)
 {
@@ -99,6 +110,7 @@ static void printUsage()
         << "  archive-list   List entries from an .RL/.GJD pair\n"
         << "  archive-unpack Extract entries from an .RL/.GJD pair\n\n"
         << "  fnt-list       Inspect SPHINX.FNT layout and glyph metadata\n"
+        << "  fnt-from-ttf INPUT.ttf OUTPUT.fnt [--palette-vdx SCENE.vdx] [--characters TEXT] [--pixel-scale N]\n"
         << "  fnt-extract    Export SPHINX.FNT glyph bitmaps + metadata files\n"
         << "  fnt-pack       Rebuild SPHINX.FNT from extracted glyph bitmaps\n\n"
         << "Usage:\n"
@@ -111,6 +123,9 @@ static void printUsage()
         << "  --width N                          Required for --raw; must be 640\n"
         << "  --height N                         Required for --raw; max 480, divisible by 4\n"
         << "  --resize WxH                       Nearest-neighbour resize; width 640, height 4..480 / 4\n"
+        << "  --fit WxH                          Fit images into a black canvas of the given size\n"
+        << "  --fill WxH                         Fill the canvas with an aspect-preserving center crop\n"
+        << "  --stable-palette                   Use one scene palette and stabilize small pixel changes\n"
         << "  --dos-canonical                    Alias for --resize 640x320\n"
         << "  --fps N                            VDX header frame rate, 1..65535 (default: 15)\n"
         << "  --wav PATH                         Optional WAV audio for 0x80 interleave\n"
@@ -123,7 +138,7 @@ static void printUsage()
         << "  --length-mask N                    Must equal (1 << length-bits) - 1 (default: 127)\n"
         << "  --length-bits N                    LZSS length bits, 1..8 (default: 7)\n"
         << "  --no-validate                      Skip internal round-trip validation\n\n"
-        << "Image decoding uses Windows WIC; the native helper accepts --raw RGB24.\n"
+        << "Image inputs require ImageMagick's magick on PATH. --raw accepts RGB24 directly.\n"
         << "RGB encoding quantizes colours and can simplify still tiles; use indexed commands for lossless editing.\n"
         << "--input-dir cannot be combined with explicit frames; --raw discovers only .raw files.\n\n"
         << "Archive usage:\n"
@@ -257,17 +272,23 @@ static bool parseOptions(int argc, char **argv, Options &opt)
             if (!v || !parseInt(v, opt.height))
                 return false;
         }
-        else if (arg == "--resize")
+        else if (arg == "--resize" || arg == "--fit" || arg == "--fill")
         {
-            const char *v = needValue("--resize");
+            const char *v = needValue(arg.c_str());
             if (!v || !parseSizeSpec(v, opt.resizeWidth, opt.resizeHeight))
                 return false;
+            if (arg == "--fill") opt.sizing = ImageSizing::Fill;
+            else if (arg == "--fit") opt.sizing = ImageSizing::Fit;
+            else opt.sizing = ImageSizing::Resize;
         }
         else if (arg == "--dos-canonical")
         {
             opt.resizeWidth = 640;
             opt.resizeHeight = 320;
+            opt.sizing = ImageSizing::Resize;
         }
+        else if (arg == "--stable-palette")
+            opt.stablePalette = true;
         else if (arg == "--fps")
         {
             const char *v = needValue("--fps");
@@ -413,6 +434,11 @@ static bool parseOptions(int argc, char **argv, Options &opt)
         std::cerr << "RAW mode requires --width 640 and --height in [4, 480], divisible by 4\n";
         return false;
     }
+    if (opt.rawInput && opt.sizing != ImageSizing::Resize)
+    {
+        std::cerr << "--fit and --fill require image inputs\n";
+        return false;
+    }
 
     if ((opt.resizeWidth != 0 || opt.resizeHeight != 0) &&
         !isValidGroovieGeometry(opt.resizeWidth, opt.resizeHeight))
@@ -425,116 +451,140 @@ static bool parseOptions(int argc, char **argv, Options &opt)
 }
 
 #ifdef _WIN32
-static std::wstring utf8ToWide(const std::string &s)
+static std::vector<uint8_t> readMagick(const std::string &command, const fs::path &path)
 {
-    if (s.empty())
-        return {};
-    const int count = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
-    if (count <= 0)
-        throw std::runtime_error("UTF-8 to UTF-16 conversion failed");
-    std::wstring out(static_cast<size_t>(count), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, out.data(), count);
-    if (!out.empty() && out.back() == L'\0')
-        out.pop_back();
-    return out;
-}
+    using Handle = std::unique_ptr<void, decltype(&CloseHandle)>;
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, &attributes,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        throw std::runtime_error("Cannot open image: " + path.string());
+    Handle input(file, CloseHandle);
+    HANDLE readEnd = nullptr;
+    HANDLE writeEnd = nullptr;
+    if (!CreatePipe(&readEnd, &writeEnd, &attributes, 0))
+        throw std::runtime_error("Cannot create ImageMagick output pipe");
+    Handle output(readEnd, CloseHandle);
+    Handle childOutput(writeEnd, CloseHandle);
+    if (!SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0))
+        throw std::runtime_error("Cannot configure ImageMagick output pipe");
 
-class ComInit
-{
-public:
-    ComInit()
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = file;
+    startup.hStdOutput = writeEnd;
+    startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    PROCESS_INFORMATION process{};
+    std::wstring commandLine = fs::path(command).wstring();
+    if (!CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, TRUE, 0, nullptr,
+                        nullptr, &startup, &process))
     {
-        HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        if (FAILED(hr) && hr != RPC_E_CHANGED_MODE)
-            throw std::runtime_error("CoInitializeEx failed");
+        if (GetLastError() == ERROR_FILE_NOT_FOUND)
+            throw std::runtime_error("Install ImageMagick and put magick on PATH");
+        throw std::runtime_error("Cannot start ImageMagick for: " + path.string());
     }
-    ~ComInit() { CoUninitialize(); }
-};
+    Handle child(process.hProcess, CloseHandle);
+    CloseHandle(process.hThread);
+    childOutput.reset();
 
-template <typename T>
-class ComPtr
-{
-public:
-    ComPtr() = default;
-    ~ComPtr() { reset(); }
-    T **put()
-    {
-        reset();
-        return &p_;
-    }
-    T *get() const { return p_; }
-    T *operator->() const { return p_; }
-    void reset()
-    {
-        if (p_)
-        {
-            p_->Release();
-            p_ = nullptr;
-        }
-    }
+    std::vector<uint8_t> data;
+    std::array<uint8_t, 16384> buffer;
+    DWORD count = 0;
+    while (ReadFile(readEnd, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr) && count)
+        data.insert(data.end(), buffer.begin(), buffer.begin() + count);
 
-private:
-    T *p_ = nullptr;
-};
-
-static std::vector<uint8_t> loadImageWicRGB24(const std::string &path, int &width, int &height)
-{
-    ComPtr<IWICImagingFactory> factory;
-    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                  IID_IWICImagingFactory, reinterpret_cast<void **>(factory.put()));
-    if (FAILED(hr))
-        throw std::runtime_error("Failed to create WIC factory");
-
-    ComPtr<IWICBitmapDecoder> decoder;
-    const std::wstring wpath = utf8ToWide(path);
-    hr = factory->CreateDecoderFromFilename(wpath.c_str(), nullptr, GENERIC_READ,
-                                            WICDecodeMetadataCacheOnDemand, decoder.put());
-    if (FAILED(hr))
-        throw std::runtime_error("WIC failed to open image: " + path);
-
-    ComPtr<IWICBitmapFrameDecode> frame;
-    hr = decoder->GetFrame(0, frame.put());
-    if (FAILED(hr))
-        throw std::runtime_error("WIC failed to read image frame: " + path);
-
-    UINT w = 0;
-    UINT h = 0;
-    hr = frame->GetSize(&w, &h);
-    if (FAILED(hr) || w == 0 || h == 0)
-        throw std::runtime_error("WIC invalid image size: " + path);
-
-    ComPtr<IWICFormatConverter> converter;
-    hr = factory->CreateFormatConverter(converter.put());
-    if (FAILED(hr))
-        throw std::runtime_error("WIC failed to create format converter");
-
-    hr = converter->Initialize(frame.get(), GUID_WICPixelFormat24bppRGB,
-                               WICBitmapDitherTypeNone, nullptr, 0.0,
-                               WICBitmapPaletteTypeCustom);
-    if (FAILED(hr))
-        throw std::runtime_error("WIC conversion to RGB24 failed: " + path);
-
-    std::vector<uint8_t> rgb(static_cast<size_t>(w) * static_cast<size_t>(h) * 3);
-    hr = converter->CopyPixels(nullptr, w * 3, static_cast<UINT>(rgb.size()), rgb.data());
-    if (FAILED(hr))
-        throw std::runtime_error("WIC failed to copy pixels: " + path);
-
-    width = static_cast<int>(w);
-    height = static_cast<int>(h);
-    return rgb;
+    DWORD exitCode = 0;
+    if (WaitForSingleObject(child.get(), INFINITE) != WAIT_OBJECT_0 ||
+        !GetExitCodeProcess(child.get(), &exitCode) || exitCode != 0)
+        throw std::runtime_error("ImageMagick could not decode: " + path.string());
+    return data;
 }
 #else
-class ComInit
+static std::vector<uint8_t> readMagick(const std::string &command, const fs::path &path)
 {
-public:
-    ComInit() = default;
-};
+    // Only the input path varies with user data. Quote it as one shell word.
+    std::string invocation = command + " < '";
+    for (char c : path.native())
+        invocation += c == '\'' ? "'\\''" : std::string(1, c);
+    invocation += '\'';
 
-static std::vector<uint8_t> loadImageWicRGB24(const std::string &path, int &, int &)
-{
-    throw std::runtime_error("Native grooviev1 builds require --raw input; Windows builds use WIC for " + path);
+    std::unique_ptr<FILE, decltype(&pclose)> pipe(popen(invocation.c_str(), "r"), pclose);
+    if (!pipe)
+        throw std::runtime_error("Cannot start ImageMagick for: " + path.string());
+
+    std::vector<uint8_t> data;
+    std::array<uint8_t, 16384> buffer;
+    while (size_t count = std::fread(buffer.data(), 1, buffer.size(), pipe.get()))
+        data.insert(data.end(), buffer.begin(), buffer.begin() + count);
+    const bool readFailed = std::ferror(pipe.get());
+    const int status = pclose(pipe.release());
+    if (status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 127)
+        throw std::runtime_error("Install ImageMagick and put magick on PATH");
+    if (readFailed || status != 0)
+        throw std::runtime_error("ImageMagick could not decode: " + path.string());
+    return data;
 }
 #endif
+
+static std::vector<uint8_t> loadImageMagickRGB24(const std::string &path, const Options &opt,
+                                                 int &width, int &height)
+{
+    // The first scene of each input file is one VDX frame.
+    std::string command = "magick \"-[0]\" -colorspace sRGB -background black -alpha remove -alpha off";
+    if (opt.sizing != ImageSizing::Resize)
+    {
+        const auto geometry = std::to_string(opt.resizeWidth) + "x" + std::to_string(opt.resizeHeight);
+        command += " -filter Lanczos -resize " + geometry;
+        if (opt.sizing == ImageSizing::Fill) command += "^";
+        command += " +repage -gravity center -extent " + geometry;
+    }
+    command += " -type TrueColor -depth 8 ppm:-";
+    const auto ppm = readMagick(command, fs::path(path));
+
+    size_t cursor = 0;
+    auto token = [&]() -> std::string_view {
+        while (cursor < ppm.size())
+        {
+            if (std::isspace(ppm[cursor]))
+                ++cursor;
+            else if (ppm[cursor] == '#')
+                while (cursor < ppm.size() && ppm[cursor] != '\n')
+                    ++cursor;
+            else
+                break;
+        }
+        const size_t start = cursor;
+        while (cursor < ppm.size() && !std::isspace(ppm[cursor]) && ppm[cursor] != '#')
+            ++cursor;
+        if (cursor == start)
+            return {};
+        return {reinterpret_cast<const char *>(ppm.data() + start), cursor - start};
+    };
+    auto dimension = [&]() -> int {
+        const auto value = token();
+        if (value.empty())
+            return 0;
+        int parsed = 0;
+        const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+        return error == std::errc{} && end == value.data() + value.size() ? parsed : 0;
+    };
+
+    const auto format = token();
+    width = dimension();
+    height = dimension();
+    if (format != "P6" || width <= 0 || height <= 0 || token() != "255" ||
+        cursor == ppm.size() || !std::isspace(ppm[cursor]))
+        throw std::runtime_error("Invalid RGB image from ImageMagick: " + path);
+
+    // Consume only the header separator. Pixel bytes may also be whitespace.
+    ++cursor;
+    const size_t rgbBytes = ppm.size() - cursor;
+    if (static_cast<uint64_t>(width) * height * 3 != rgbBytes ||
+        (opt.sizing != ImageSizing::Resize && (width != opt.resizeWidth || height != opt.resizeHeight)))
+        throw std::runtime_error("Unexpected RGB image size from ImageMagick: " + path);
+    return {ppm.begin() + static_cast<std::ptrdiff_t>(cursor), ppm.end()};
+}
 
 static std::vector<uint8_t> resizeNearestRGB(const std::vector<uint8_t> &src, int sw, int sh, int dw, int dh)
 {
@@ -637,6 +687,78 @@ static std::vector<RGB> buildPalette(const std::vector<uint8_t> &frame)
     while (palette.size() < 256)
         palette.push_back(RGB{0, 0, 0});
 
+    return palette;
+}
+
+// Quantize the whole sequence so that a retained index keeps its RGB value.
+// Splitting the greatest weighted variance reserves shades for highlights
+// even when none of their individual RGB triples occurs particularly often.
+static std::vector<RGB> buildSequencePalette(const std::vector<std::vector<uint8_t>> &frames)
+{
+    struct Bin {
+        uint64_t count = 0;
+        std::array<uint64_t, 3> sum{};
+        int channel(int axis) const { return static_cast<int>((sum[axis] + count / 2) / count); }
+    };
+    std::vector<Bin> bins(32 * 32 * 32);
+    for (const auto &frame : frames)
+        for (size_t i = 0; i < frame.size(); i += 3) {
+            auto &bin = bins[((frame[i] >> 3) * 32 + (frame[i + 1] >> 3)) * 32 + (frame[i + 2] >> 3)];
+            ++bin.count;
+            for (int c = 0; c < 3; ++c) bin.sum[c] += frame[i + c];
+        }
+    std::erase_if(bins, [](const Bin &b) { return b.count == 0; });
+
+    struct Box {
+        size_t begin, end;
+        RGB color;
+        int axis, split;
+        double variance;
+    };
+    auto measure = [&](size_t begin, size_t end) {
+        Bin total;
+        std::array<double, 3> sums{}, squares{};
+        for (size_t i = begin; i < end; ++i) {
+            const auto &bin = bins[i];
+            total.count += bin.count;
+            for (int c = 0; c < 3; ++c) {
+                total.sum[c] += bin.sum[c];
+                double value = bin.channel(c);
+                sums[c] += value * bin.count;
+                squares[c] += value * value * bin.count;
+            }
+        }
+        Box box{begin, end, {uint8_t(total.channel(0)), uint8_t(total.channel(1)),
+                             uint8_t(total.channel(2))}, 0, 0, 0};
+        for (int c = 0; c < 3; ++c) {
+            const double mean = sums[c] / total.count;
+            const double variance = squares[c] - mean * sums[c];
+            if (variance > box.variance) {
+                box.axis = c;
+                box.split = static_cast<int>(mean);
+                box.variance = variance;
+            }
+        }
+        return box;
+    };
+    std::vector<Box> boxes{measure(0, bins.size())};
+    while (boxes.size() < 256) {
+        auto box = std::max_element(boxes.begin(), boxes.end(),
+            [](const Box &a, const Box &b) { return a.variance < b.variance; });
+        if (box->variance <= 0) break;
+        const size_t end = box->end;
+        const size_t mid = std::partition(bins.begin() + box->begin, bins.begin() + end,
+            [&](const Bin &b) { return b.channel(box->axis) <= box->split; }) - bins.begin();
+        if (mid == box->begin || mid == end) {
+            box->variance = 0;
+            continue;
+        }
+        *box = measure(box->begin, mid);
+        boxes.push_back(measure(mid, end));
+    }
+    std::vector<RGB> palette;
+    for (const auto &box : boxes) palette.push_back(box.color);
+    palette.resize(256, boxes.front().color);
     return palette;
 }
 
@@ -1429,10 +1551,14 @@ static void writeVDX(const std::string &path,
             compressed = lzssCompress(b.data, lengthMask, lengthBits);
             if (lzssDecompressForValidation(compressed, lengthMask, lengthBits) != b.data)
                 throw std::runtime_error("Internal LZSS round-trip validation failed");
-            payload = compressed;
-            coding = 0x77;
-            lm = lengthMask;
-            lb = lengthBits;
+            // An incompressible, DOS-sized delta can expand past the reader's limit.
+            if (b.type != 0x25 || b.data.size() > kDosDeltaBudget || compressed.size() <= kDosDeltaBudget)
+            {
+                payload = compressed;
+                coding = 0x77;
+                lm = lengthMask;
+                lb = lengthBits;
+            }
         }
 
         if (payload.size() > std::numeric_limits<uint32_t>::max())
@@ -1516,8 +1642,7 @@ static std::string defaultGjdPathFromRl(const std::string &rlPath)
 struct FntGlyph
 {
     uint8_t width = 0;
-    uint8_t meta1 = 0;
-    uint8_t meta2 = 0;
+    uint8_t leadingRows = 0;
     std::vector<uint8_t> pixels;
 };
 
@@ -1609,13 +1734,14 @@ static FntFile parseGroovieFnt(const std::string &path)
 
         FntGlyph g;
         g.width = bytes[start + 0];
-        g.meta1 = bytes[start + 1];
-        g.meta2 = bytes[start + 2];
+        g.leadingRows = bytes[start + 1];
         if (g.width == 0)
             throw std::runtime_error("FNT glyph width is zero at index " + std::to_string(i));
 
-        g.pixels.assign(bytes.begin() + static_cast<std::ptrdiff_t>(start + 3),
-                        bytes.begin() + static_cast<std::ptrdiff_t>(end));
+        if (bytes[end - 1] != 0xff || end - start < 3u + g.width)
+            throw std::runtime_error("Missing glyph row or FF terminator");
+        g.pixels.assign(bytes.begin() + static_cast<std::ptrdiff_t>(start + 2),
+                        bytes.begin() + static_cast<std::ptrdiff_t>(end - 1));
         if ((g.pixels.size() % g.width) != 0)
             throw std::runtime_error("FNT glyph payload does not divide by width at index " + std::to_string(i));
 
@@ -1662,9 +1788,9 @@ static std::vector<uint8_t> buildGroovieFntBytes(const FntFile &fnt)
         offsets[i] = static_cast<uint16_t>(cursor);
 
         out.push_back(g.width);
-        out.push_back(g.meta1);
-        out.push_back(g.meta2);
+        out.push_back(g.leadingRows);
         out.insert(out.end(), g.pixels.begin(), g.pixels.end());
+        out.push_back(0xff);
         cursor = static_cast<uint32_t>(out.size());
     }
 
@@ -1837,8 +1963,7 @@ static void fntListCommand(int argc, char **argv)
         const size_t h = g.pixels.size() / g.width;
         std::cout << "  [" << i << "] width=" << static_cast<int>(g.width)
                   << " height=" << h
-                  << " meta1=" << static_cast<int>(g.meta1)
-                  << " meta2=" << static_cast<int>(g.meta2)
+                  << " leading-rows=" << static_cast<int>(g.leadingRows)
                   << " chars=";
         if (glyphToChars[i].empty())
         {
@@ -1890,7 +2015,7 @@ static void fntExtractCommand(int argc, char **argv)
     std::ofstream csv((fs::path(outDir) / "glyphs.csv").string(), std::ios::binary);
     if (!csv)
         throw std::runtime_error("Failed to create glyphs.csv");
-    csv << "index,width,meta1,meta2,height,file\n";
+    csv << "index,width,leading_rows,terminator,height,file\n";
 
     for (size_t i = 0; i < fnt.glyphs.size(); ++i)
     {
@@ -1908,8 +2033,7 @@ static void fntExtractCommand(int argc, char **argv)
 
         csv << i << ','
             << w << ','
-            << static_cast<int>(g.meta1) << ','
-            << static_cast<int>(g.meta2) << ','
+            << static_cast<int>(g.leadingRows) << ",255,"
             << h << ','
             << name.str() << "\n";
     }
@@ -1977,6 +2101,7 @@ static void fntPackCommand(int argc, char **argv)
     std::string line;
     if (!std::getline(csv, line))
         throw std::runtime_error("glyphs CSV is empty");
+    const bool legacyLayout = line.starts_with("index,width,meta1,meta2,");
 
     while (std::getline(csv, line))
     {
@@ -2014,8 +2139,13 @@ static void fntPackCommand(int argc, char **argv)
 
         FntGlyph g;
         g.width = static_cast<uint8_t>(w);
-        g.meta1 = static_cast<uint8_t>(meta1);
-        g.meta2 = static_cast<uint8_t>(meta2);
+        g.leadingRows = static_cast<uint8_t>(meta1);
+        if (legacyLayout) {
+            // Old exports stored pixel zero in meta2 and the FF marker in the BMP.
+            if (pixels.back() != 0xff) throw std::runtime_error("Missing legacy glyph terminator");
+            std::move_backward(pixels.begin(), pixels.end() - 1, pixels.end());
+            pixels.front() = static_cast<uint8_t>(meta2);
+        } else if (meta2 != 255) throw std::runtime_error("Glyph terminator must be 255");
         g.pixels = std::move(pixels);
         fnt.glyphs.push_back(std::move(g));
     }
@@ -2323,6 +2453,68 @@ static void decodeStill0x20(const std::vector<uint8_t> &data,
         throw std::runtime_error("Validation: invalid 0x20 chunk");
 }
 
+// Choose between retaining a tile, updating it with two colours, and sending
+// all sixteen indices. Their worst-case costs (1, 4, 17) also cover runs.
+static void fitDeltaToBudget(const std::vector<uint8_t> &previous, std::vector<uint8_t> &target,
+                             const std::vector<RGB> &palette, int width, int height,
+                             size_t paletteBytes)
+{
+    std::vector<uint8_t> twoColor;
+    std::vector<RGB> decodedPalette;
+    decodeStill0x20(encodeStill0x20(target, palette, width, height),
+                    decodedPalette, twoColor, width, height);
+
+    struct Tile {
+        size_t offset;
+        int retainError = 0;
+        int twoColorError = 0;
+
+        int cost(int penalty) const {
+            const int retain = retainError + penalty;
+            const int reduced = twoColorError + 4 * penalty;
+            const int exact = 17 * penalty;
+            if (retain <= reduced && retain <= exact) return 1;
+            return reduced <= exact ? 4 : 17;
+        }
+    };
+    auto squaredError = [](RGB a, RGB b) {
+        const int r = a.r - b.r, g = a.g - b.g, blue = a.b - b.b;
+        return r*r + g*g + blue*blue;
+    };
+    std::vector<Tile> tiles;
+    tiles.reserve(target.size() / 16);
+    for (int y = 0; y < height; y += 4)
+        for (int x = 0; x < width; x += 4) {
+            Tile tile{size_t(y) * width + x};
+            for (int row = 0; row < 4; ++row)
+                for (int col = 0; col < 4; ++col) {
+                    const size_t p = tile.offset + row * width + col;
+                    tile.retainError += squaredError(palette[target[p]], palette[previous[p]]);
+                    tile.twoColorError += squaredError(palette[target[p]], palette[twoColor[p]]);
+                }
+            tiles.push_back(tile);
+        }
+
+    // Increasing the per-byte penalty can only lower the selected tile cost.
+    int low = 0, high = 16 * 3 * 255 * 255 + 1;
+    while (low < high) {
+        const int penalty = low + (high - low) / 2;
+        size_t bytes = paletteBytes + height / 4; // includes every row terminator
+        for (const Tile &tile : tiles) bytes += tile.cost(penalty);
+        if (bytes > kDosDeltaBudget) low = penalty + 1;
+        else high = penalty;
+    }
+    for (const Tile &tile : tiles) {
+        const int cost = tile.cost(low);
+        if (cost == 17) continue;
+        const auto &source = cost == 1 ? previous : twoColor;
+        for (int row = 0; row < 4; ++row) {
+            const size_t p = tile.offset + row * width;
+            std::copy_n(source.data() + p, 4, target.data() + p);
+        }
+    }
+}
+
 static void applyDelta0x25(const std::vector<uint8_t> &data,
                            std::vector<RGB> &palette,
                            std::vector<uint8_t> &frame,
@@ -2390,6 +2582,7 @@ static void validateVisualBlocks(const std::vector<Block> &visualBlocks,
 }
 
 #include "indexed_commands.h"
+#include "ttf_font.h"
 
 int main(int argc, char **argv)
 {
@@ -2425,6 +2618,10 @@ int main(int argc, char **argv)
         if (argc >= 2)
         {
             const std::string command = argv[1];
+            if (command == "fnt-from-ttf") {
+                fontFromTtf(argc, argv);
+                return 0;
+            }
             if (command == "grv-disassemble" || command == "grv-assemble") {
                 if (argc < 4) throw std::runtime_error("GRV command requires input and output paths");
                 const fs::path input = argv[2], output = argv[3];
@@ -2521,8 +2718,6 @@ int main(int argc, char **argv)
             return 1;
         }
 
-        ComInit com;
-
         std::vector<std::vector<uint8_t>> rgbFrames;
         rgbFrames.reserve(opt.framePaths.size());
 
@@ -2541,10 +2736,10 @@ int main(int argc, char **argv)
             }
             else
             {
-                rgb = loadImageWicRGB24(p, w, h);
+                rgb = loadImageMagickRGB24(p, opt, w, h);
             }
 
-            if (opt.resizeWidth > 0 && opt.resizeHeight > 0)
+            if (opt.sizing == ImageSizing::Resize && opt.resizeWidth > 0 && opt.resizeHeight > 0)
             {
                 rgb = resizeNearestRGB(rgb, w, h, opt.resizeWidth, opt.resizeHeight);
                 w = opt.resizeWidth;
@@ -2577,7 +2772,8 @@ int main(int argc, char **argv)
                 applyQuality(qualityFrames[i], opt.lowerIntermediateQuality);
         }
 
-        std::vector<RGB> workingPalette = buildPalette(qualityFrames[0]);
+        std::vector<RGB> workingPalette = opt.stablePalette ? buildSequencePalette(qualityFrames)
+                                                            : buildPalette(qualityFrames[0]);
 
         std::vector<std::vector<uint8_t>> indexedFrames;
         indexedFrames.reserve(qualityFrames.size());
@@ -2598,24 +2794,50 @@ int main(int argc, char **argv)
             firstDisplayed.begin(), size_t{0}, std::plus<size_t>(), std::not_equal_to<uint8_t>());
         indexedFrames.push_back(std::move(firstDisplayed));
 
+        size_t budgetedDeltas = 0;
         for (size_t i = 1; i < qualityFrames.size(); ++i)
         {
             std::vector<RGB> nextPalette = workingPalette;
-            const std::vector<uint8_t> localPal = makeLocalPaletteSection(qualityFrames[i], nextPalette, opt.maxLocalPaletteUpdates, stats);
-            const auto curIndexed = rgbToIndexed(qualityFrames[i], nextPalette);
-            indexedFrames.push_back(curIndexed);
+            const std::vector<uint8_t> localPal = makeLocalPaletteSection(qualityFrames[i], nextPalette,
+                opt.stablePalette ? 0 : opt.maxLocalPaletteUpdates, stats);
+            auto curIndexed = rgbToIndexed(qualityFrames[i], nextPalette);
+            const auto &previous = indexedFrames.back();
+            if (opt.stablePalette) {
+                for (size_t p = 0; p < curIndexed.size(); ++p) {
+                    if (previous[p] == curIndexed[p]) continue;
+                    auto error = [&](RGB c) {
+                        const auto *src = qualityFrames[i].data() + 3 * p;
+                        const int r = c.r - src[0], g = c.g - src[1], b = c.b - src[2];
+                        return r*r + g*g + b*b;
+                    };
+                    // Keep the displayed shade at near-ties. Always compare to
+                    // the current source so a gradual real change gets through.
+                    const int oldError = error(nextPalette[previous[p]]);
+                    if (oldError <= 3 * 8 * 8 && oldError <= error(nextPalette[curIndexed[p]]) + 32)
+                        curIndexed[p] = previous[p];
+                }
+            }
 
-            if (curIndexed == indexedFrames[i - 1] && localPal.size() == 2)
+            if (curIndexed == previous && localPal.size() == 2)
             {
                 visualBlocks.push_back(Block{0x00, {}});
             }
             else
             {
-                visualBlocks.push_back(Block{
-                    0x25,
-                    encodeDelta0x25WithLocalPalette(indexedFrames[i - 1], curIndexed, width, height, localPal, stats)});
+                const auto priorStats = stats;
+                auto delta = encodeDelta0x25WithLocalPalette(previous, curIndexed, width, height, localPal, stats);
+                if (delta.size() > kDosDeltaBudget) {
+                    fitDeltaToBudget(previous, curIndexed, nextPalette, width, height, localPal.size());
+                    stats = priorStats;
+                    delta = encodeDelta0x25WithLocalPalette(previous, curIndexed, width, height, localPal, stats);
+                    if (delta.size() > kDosDeltaBudget)
+                        throw std::runtime_error("RGB delta exceeds DOS chunk budget");
+                    ++budgetedDeltas;
+                }
+                visualBlocks.push_back(Block{0x25, std::move(delta)});
             }
 
+            indexedFrames.push_back(std::move(curIndexed));
             workingPalette = std::move(nextPalette);
         }
 
@@ -2682,6 +2904,7 @@ int main(int argc, char **argv)
         std::cout << "Frames: " << indexedFrames.size() << " (" << width << "x" << height << ")\n";
         std::cout << "First-still pixels reduced to fit two-color tiles: " << reducedPixels << "\n";
         std::cout << "Visual chunks: " << visualBlocks.size() << "\n";
+        std::cout << "Deltas reduced to fit DOS chunk reads: " << budgetedDeltas << "\n";
         std::cout << "Total chunks: " << finalBlocks.size() << "\n";
         std::cout << "Stats: opMap=" << stats.opMap
                   << " op60=" << stats.op60

@@ -1,10 +1,6 @@
 #ifndef V64TNG_CONSOLE_H
 #define V64TNG_CONSOLE_H
 
-#include <format>
-#include <string_view>
-#include <utility>
-
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -24,15 +20,6 @@ bool gameConsoleKeyDown(WPARAM key);
 bool gameConsoleChar(wchar_t character);
 bool gameConsoleMouseWheel(short delta);
 
-void consoleLog(std::string_view category, std::string_view message);
-
-template <typename... Args>
-void consoleLogf(
-	std::string_view category,
-	std::format_string<Args...> format,
-	Args &&...args)
-{
-	consoleLog(category, std::format(format, std::forward<Args>(args)...));
-}
+#include "console_log.h"
 
 #endif // V64TNG_CONSOLE_H

@@ -137,7 +137,7 @@ build_windows() {
             /machine:x64 /subsystem:console /incremental:no /opt:ref /opt:icf /Brepro \
             /defaultlib:libcmt /defaultlib:libcpmt /defaultlib:libucrt \
             /nodefaultlib:msvcrt.lib /nodefaultlib:ucrt.lib \
-            "${WINDOWS_LIBPATHS[@]}" kernel32.lib ole32.lib uuid.lib windowscodecs.lib
+            "${WINDOWS_LIBPATHS[@]}" kernel32.lib
     )
     echo "Built native Windows x64 executable with Clang/MSVC: $OUT_DIR/grooviev1.exe"
     if [[ "${GROOVIEV1_NO_DEPLOY:-0}" != 1 ]]; then
@@ -193,7 +193,7 @@ build_macos() {
 }
 
 mkdir -p "$OUT_DIR"
-SOURCES=("$ROOT_DIR/main.cpp" "$REPO_DIR"/src/{bitmap,delta,grv,lzss,rl}.cpp)
+SOURCES=("$ROOT_DIR/main.cpp" "$REPO_DIR"/src/{bitmap,delta,grv,lzss,rl,simd_pixels}.cpp)
 case "$TARGET_OS" in
     windows) build_windows ;;
     linux) build_linux ;;

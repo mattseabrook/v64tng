@@ -2621,9 +2621,10 @@ void PlayMIDI_OPL(const std::vector<uint8_t> &midiData, bool isTransient)
 		// Apply gain and volume. Preserve the authored attack: an artificial
 		// 500 ms fade here made each resumed song sound as though it began late.
 		short *samplesPtr = reinterpret_cast<short *>(static_cast<void *>(pData));
+		const float volume = musicPlaybackVolume();
 		for (int i = 0; i < samples; i++)
 		{
-			float sample = static_cast<float>(samplesPtr[i]) * gain * musicPlaybackVolume();
+			float sample = static_cast<float>(samplesPtr[i]) * gain * volume;
 			samplesPtr[i] = static_cast<short>(std::clamp(sample, -32768.0f, 32767.0f));
 		}
 

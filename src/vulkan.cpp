@@ -20,6 +20,7 @@
 #include <vulkan/vulkan_win32.h>
 
 #include "vulkan.h"
+#include "simd_pixels.h"
 #include "game.h"
 #include "config.h"
 #include "version.h"
@@ -59,11 +60,23 @@ static bool beginVulkanFrame()
 	if (!vkCtx.swapchain || state.ui.width <= 0 || state.ui.height <= 0 || IsIconic(g_hwnd))
 		return false;
 	const uint32_t frame = vkCtx.currentFrame;
-	VK_CHECK(vkWaitForFences(vkCtx.device, 1, &vkCtx.inFlightFences[frame], VK_TRUE, UINT64_MAX));
+	if (vkCtx.graphicsTimeline) {
+        const uint64_t value = vkCtx.frameTimelineValues[frame];
+        if (value) {
+            VkSemaphoreWaitInfoKHR wait{};
+            wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO_KHR;
+            wait.semaphoreCount = 1;
+            wait.pSemaphores = &vkCtx.graphicsTimeline;
+            wait.pValues = &value;
+            VK_CHECK(vkCtx.waitSemaphores(vkCtx.device, &wait, UINT64_MAX));
+        }
+    } else {
+        VK_CHECK(vkWaitForFences(vkCtx.device, 1, &vkCtx.inFlightFences[frame], VK_TRUE, UINT64_MAX));
+    }
 	const VkResult result = vkAcquireNextImageKHR(vkCtx.device, vkCtx.swapchain, UINT64_MAX,
 		vkCtx.imageAvailableSemaphores[frame], VK_NULL_HANDLE, &vkCtx.acquiredImageIndex);
 	if (result == VK_ERROR_OUT_OF_DATE_KHR)
-	{ handleResizeVulkan(state.ui.width, state.ui.height); return false; }
+	{ handleResizeVulkan(state.ui.width, state.ui.height); state.frameTiming.dirtyFrame = true; return false; }
 	if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
 		throw std::runtime_error("Vulkan acquisition failed: " + std::to_string(result));
 	vkCtx.swapchainNeedsRebuild |= result == VK_SUBOPTIMAL_KHR;
@@ -74,6 +87,65 @@ static bool beginVulkanFrame()
 // Vulkan context
 //
 VulkanContext vkCtx;
+
+static void submitGraphics(VkCommandBuffer commandBuffer, uint32_t imageIndex)
+{
+    const auto frame = vkCtx.currentFrame;
+    VkSemaphore waits[2] = {vkCtx.imageAvailableSemaphores[frame], vkCtx.transferFinished[frame]};
+    VkPipelineStageFlags stages[2] = {VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
+    VkSemaphore signals[2] = {vkCtx.renderFinishedSemaphores[imageIndex], vkCtx.graphicsTimeline};
+    const uint64_t waitValues[2] = {0, 0};
+    const uint64_t signalValues[2] = {0, vkCtx.submittedTimelineValue + 1};
+    VkSubmitInfo submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit.waitSemaphoreCount = vkCtx.transferPending[frame] ? 2 : 1;
+    submit.pWaitSemaphores = waits;
+    submit.pWaitDstStageMask = stages;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &commandBuffer;
+    submit.signalSemaphoreCount = vkCtx.graphicsTimeline ? 2 : 1;
+    submit.pSignalSemaphores = signals;
+    VkTimelineSemaphoreSubmitInfoKHR timeline{};
+    timeline.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO_KHR;
+    timeline.waitSemaphoreValueCount = submit.waitSemaphoreCount;
+    timeline.pWaitSemaphoreValues = waitValues;
+    timeline.signalSemaphoreValueCount = submit.signalSemaphoreCount;
+    timeline.pSignalSemaphoreValues = signalValues;
+    VkFence fence = VK_NULL_HANDLE;
+    if (vkCtx.graphicsTimeline) submit.pNext = &timeline;
+    else {
+        fence = vkCtx.inFlightFences[frame];
+        VK_CHECK(vkResetFences(vkCtx.device, 1, &fence));
+    }
+    VK_CHECK(vkQueueSubmit(vkCtx.graphicsQueue, 1, &submit, fence));
+    if (vkCtx.graphicsTimeline)
+        vkCtx.frameTimelineValues[frame] = ++vkCtx.submittedTimelineValue;
+    vkCtx.transferPending[frame] = false;
+}
+
+static void queuePresent(VkPresentInfoKHR &present)
+{
+    VkPresentTimeGOOGLE time{vkCtx.nextPresentId++, 0};
+    VkPresentTimesInfoGOOGLE times{};
+    times.sType = VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE;
+    times.swapchainCount = 1;
+    times.pTimes = &time;
+    if (vkCtx.getPastPresentationTiming) present.pNext = &times;
+    vkCheckPresent(vkQueuePresentKHR(vkCtx.graphicsQueue, &present));
+    if (!vkCtx.getPastPresentationTiming || vkCtx.swapchainNeedsRebuild) return;
+    // Bound collection work. VK_INCOMPLETE simply leaves newer records for later.
+    VkPastPresentationTimingGOOGLE history[16]{};
+    uint32_t count = 16;
+    const auto result = vkCtx.getPastPresentationTiming(vkCtx.device, vkCtx.swapchain, &count, history);
+    if (result != VK_SUCCESS && result != VK_INCOMPLETE) return;
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto &entry = history[i];
+        if (entry.actualPresentTime <= vkCtx.lastActualPresentNs) continue;
+        vkCtx.lastPresentIntervalNs = vkCtx.lastActualPresentNs ? entry.actualPresentTime - vkCtx.lastActualPresentNs : 0;
+        vkCtx.lastActualPresentNs = entry.actualPresentTime;
+        vkCtx.lastPresentMarginNs = entry.presentMargin;
+    }
+}
 
 // Forward declarations used by buffer allocation helpers below
 static uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties);
@@ -120,19 +192,17 @@ static void destroyCompute()
 	if (vkCtx.mappedRaycastUpload) vkUnmapMemory(vkCtx.device, vkCtx.raycastUploadMemory);
 	if (vkCtx.raycastUploadBuffer) vkDestroyBuffer(vkCtx.device, vkCtx.raycastUploadBuffer, nullptr);
 	if (vkCtx.raycastUploadMemory) vkFreeMemory(vkCtx.device, vkCtx.raycastUploadMemory, nullptr);
-	if (vkCtx.edgeOffsetsBuffer) vkDestroyBuffer(vkCtx.device, vkCtx.edgeOffsetsBuffer, nullptr);
-	if (vkCtx.edgeOffsetsBufferMemory) vkFreeMemory(vkCtx.device, vkCtx.edgeOffsetsBufferMemory, nullptr);
-	// Raycast pipeline cleanup
-	if (vkCtx.tileMapBuffer)
-	{
-		vkDestroyBuffer(vkCtx.device, vkCtx.tileMapBuffer, nullptr);
-		vkCtx.tileMapBuffer = VK_NULL_HANDLE;
-	}
-	if (vkCtx.tileMapBufferMemory)
-	{
-		vkFreeMemory(vkCtx.device, vkCtx.tileMapBufferMemory, nullptr);
-		vkCtx.tileMapBufferMemory = VK_NULL_HANDLE;
-	}
+    for (auto &slot : vkCtx.raycastSlots) {
+        if (slot.tileMapBuffer) vkDestroyBuffer(vkCtx.device, slot.tileMapBuffer, nullptr);
+        if (slot.tileMapBufferMemory) vkFreeMemory(vkCtx.device, slot.tileMapBufferMemory, nullptr);
+        if (slot.edgeOffsetsBuffer) vkDestroyBuffer(vkCtx.device, slot.edgeOffsetsBuffer, nullptr);
+        if (slot.edgeOffsetsBufferMemory) vkFreeMemory(vkCtx.device, slot.edgeOffsetsBufferMemory, nullptr);
+        slot = {};
+    }
+    vkCtx.mappedRaycastUpload = nullptr;
+    vkCtx.raycastUploadBuffer = VK_NULL_HANDLE;
+    vkCtx.raycastUploadMemory = VK_NULL_HANDLE;
+    vkCtx.raycastUploadStride = 0;
 	if (vkCtx.raycastDescPool)
 	{
 		vkDestroyDescriptorPool(vkCtx.device, vkCtx.raycastDescPool, nullptr);
@@ -155,7 +225,7 @@ static void destroyCompute()
 	}
 }
 
-static void createOrResizeRGBInputBuffer(uint32_t width, uint32_t height)
+static void createOrResizeRGBInputBuffer(uint32_t width, uint32_t height, bool indexed = false)
 {
 	// Destroy old
 	if (vkCtx.mappedRGBInput)
@@ -174,7 +244,8 @@ static void createOrResizeRGBInputBuffer(uint32_t width, uint32_t height)
 		vkCtx.rgbInputBufferMemory = VK_NULL_HANDLE;
 	}
 
-	vkCtx.rgbInputBufferSize = static_cast<VkDeviceSize>(width) * height * 3ull; // RGB24
+    vkCtx.inputBufferIndexed = indexed;
+    vkCtx.rgbInputBufferSize = videoPaletteOffset(width, height, indexed ? 1 : 3) + 256 * sizeof(uint32_t);
 	VkBufferCreateInfo info{ };
 	info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	VkPhysicalDeviceProperties properties{};
@@ -254,7 +325,7 @@ static void createComputePipeline()
 	VkPushConstantRange pc{};
 	pc.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 	pc.offset = 0;
-	pc.size = sizeof(uint32_t) * 2; // width, height
+    pc.size = sizeof(uint32_t) * 3; // width, height, indexed input
 
 	VkPipelineLayoutCreateInfo pl{};
 	pl.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -316,32 +387,31 @@ static void createComputePipeline()
 // GPU Raycasting Pipeline
 //==============================================================================
 
-// Upload directly into a persistent frame slot and record copies in the same
-// command buffer as the raycast dispatch. Queue barriers order prior readers;
-// the frame fence protects host writes without draining the graphics queue.
+// Host and device buffers are private to a retired frame slot. A dedicated
+// transfer queue signals the graphics dispatch; the fallback records inline.
 static void uploadRaycastBuffers(const TileMap &tileMap, VkCommandBuffer cmdBuf)
 {
+    auto &slot = vkCtx.raycastSlots[vkCtx.currentFrame];
 	const uint32_t mapHeight = static_cast<uint32_t>(tileMap.size());
 	const uint32_t mapWidth = static_cast<uint32_t>(tileMap[0].size());
-	const bool tileMapCurrent = vkCtx.tileMapBuffer && vkCtx.uploadedMap == &tileMap &&
-		vkCtx.lastMapWidth == mapWidth && vkCtx.lastMapHeight == mapHeight &&
-		vkCtx.uploadedExploredRevision == state.raycast.exploredRevision;
+	const bool tileMapCurrent = slot.tileMapBuffer && slot.uploadedMap == &tileMap &&
+		slot.lastMapWidth == mapWidth && slot.lastMapHeight == mapHeight &&
+		slot.uploadedExploredRevision == state.raycast.exploredRevision;
 	const bool active = raycastIntroActive();
 	const auto &edgeTable = raycastEntityPixels();
 	const VkDeviceSize edgeSize = std::max<VkDeviceSize>(4, edgeTable.size() * sizeof(uint32_t));
-	if (tileMapCurrent && vkCtx.edgeOffsetsBuffer && vkCtx.edgeOffsetsBufferSize == edgeSize &&
-		!active && !vkCtx.raycastIntroWasActive) return;
-	vkCtx.raycastIntroWasActive = active;
+	if (tileMapCurrent && slot.edgeOffsetsBuffer && slot.edgeOffsetsBufferSize == edgeSize &&
+		!active && !slot.raycastIntroWasActive) return;
+	slot.raycastIntroWasActive = active;
 	const VkDeviceSize tileCount = static_cast<VkDeviceSize>(mapWidth) * mapHeight;
 	const VkDeviceSize mapSize = (tileCount * 2 + 3) & ~VkDeviceSize{3};
 	const VkDeviceSize uploadSize = mapSize + edgeSize;
-	const bool resizeMap = vkCtx.tileMapBufferSize != mapSize;
-	const bool resizeEdges = vkCtx.edgeOffsetsBufferSize != edgeSize;
+	const bool resizeMap = slot.tileMapBufferSize != mapSize;
+	const bool resizeEdges = slot.edgeOffsetsBufferSize != edgeSize;
 	if (resizeMap || resizeEdges || vkCtx.raycastUploadStride < uploadSize)
 	{
-		// Capacity changes retire shared device buffers and descriptor bindings.
-		// This is an exceptional allocation path, never a per-frame upload wait.
-		VK_CHECK(vkDeviceWaitIdle(vkCtx.device));
+        // Only the shared host-ring allocation requires retiring both slots.
+        if (vkCtx.raycastUploadStride < uploadSize) VK_CHECK(vkDeviceWaitIdle(vkCtx.device));
 		auto resizeBuffer = [](VkDeviceSize size, VkBuffer &buffer, VkDeviceMemory &memory) {
 			if (buffer) vkDestroyBuffer(vkCtx.device, buffer, nullptr);
 			if (memory) vkFreeMemory(vkCtx.device, memory, nullptr);
@@ -349,8 +419,8 @@ static void uploadRaycastBuffers(const TileMap &tileMap, VkCommandBuffer cmdBuf)
 			createBuffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 				VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, buffer, memory);
 		};
-		if (resizeMap) { resizeBuffer(mapSize, vkCtx.tileMapBuffer, vkCtx.tileMapBufferMemory); vkCtx.tileMapBufferSize = mapSize; }
-		if (resizeEdges) { resizeBuffer(edgeSize, vkCtx.edgeOffsetsBuffer, vkCtx.edgeOffsetsBufferMemory); vkCtx.edgeOffsetsBufferSize = edgeSize; }
+		if (resizeMap) { resizeBuffer(mapSize, slot.tileMapBuffer, slot.tileMapBufferMemory); slot.tileMapBufferSize = mapSize; }
+		if (resizeEdges) { resizeBuffer(edgeSize, slot.edgeOffsetsBuffer, slot.edgeOffsetsBufferMemory); slot.edgeOffsetsBufferSize = edgeSize; }
 		if (vkCtx.raycastUploadStride < uploadSize)
 		{
 			if (vkCtx.mappedRaycastUpload) vkUnmapMemory(vkCtx.device, vkCtx.raycastUploadMemory);
@@ -363,7 +433,7 @@ static void uploadRaycastBuffers(const TileMap &tileMap, VkCommandBuffer cmdBuf)
 				vkCtx.raycastUploadBuffer, vkCtx.raycastUploadMemory);
 			VK_CHECK(vkMapMemory(vkCtx.device, vkCtx.raycastUploadMemory, 0, VK_WHOLE_SIZE, 0, &vkCtx.mappedRaycastUpload));
 		}
-		vkCtx.raycastDescriptorsDirty = true;
+		slot.descriptorsDirty = true;
 	}
 	const VkDeviceSize offset = vkCtx.currentFrame * vkCtx.raycastUploadStride;
 	auto *mapped = static_cast<uint8_t *>(vkCtx.mappedRaycastUpload) + offset;
@@ -377,38 +447,60 @@ static void uploadRaycastBuffers(const TileMap &tileMap, VkCommandBuffer cmdBuf)
 	}
 	std::memset(mapped + mapSize, 0, static_cast<size_t>(edgeSize));
 	if (!edgeTable.empty()) std::memcpy(mapped + mapSize, edgeTable.data(), edgeTable.size() * sizeof(uint32_t));
-	VkMemoryBarrier barrier{};
-	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-	barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-	barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-	vkCmdPipelineBarrier(cmdBuf, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-		0, 1, &barrier, 0, nullptr, 0, nullptr);
+    if (vkCtx.dedicatedTransfer) {
+        cmdBuf = vkCtx.transferCommandBuffers[vkCtx.currentFrame];
+        VK_CHECK(vkResetCommandBuffer(cmdBuf, 0));
+        VkCommandBufferBeginInfo begin{};
+        begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        VK_CHECK(vkBeginCommandBuffer(cmdBuf, &begin));
+    }
+    VkMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(cmdBuf, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 1, &barrier, 0, nullptr, 0, nullptr);
 	if (!tileMapCurrent || resizeMap)
 	{
 		VkBufferCopy copy{offset, 0, mapSize};
-		vkCmdCopyBuffer(cmdBuf, vkCtx.raycastUploadBuffer, vkCtx.tileMapBuffer, 1, &copy);
-		vkCtx.uploadedMap = &tileMap;
-		vkCtx.lastMapWidth = mapWidth; vkCtx.lastMapHeight = mapHeight;
-		vkCtx.uploadedExploredRevision = state.raycast.exploredRevision;
+		vkCmdCopyBuffer(cmdBuf, vkCtx.raycastUploadBuffer, slot.tileMapBuffer, 1, &copy);
+		slot.uploadedMap = &tileMap;
+		slot.lastMapWidth = mapWidth; slot.lastMapHeight = mapHeight;
+		slot.uploadedExploredRevision = state.raycast.exploredRevision;
 	}
 	VkBufferCopy copy{offset + mapSize, 0, edgeSize};
-	vkCmdCopyBuffer(cmdBuf, vkCtx.raycastUploadBuffer, vkCtx.edgeOffsetsBuffer, 1, &copy);
-	barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-	barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-	vkCmdPipelineBarrier(cmdBuf, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-		0, 1, &barrier, 0, nullptr, 0, nullptr);
+	vkCmdCopyBuffer(cmdBuf, vkCtx.raycastUploadBuffer, slot.edgeOffsetsBuffer, 1, &copy);
+    if (vkCtx.dedicatedTransfer) {
+        VK_CHECK(vkEndCommandBuffer(cmdBuf));
+        VkSubmitInfo submit{};
+        submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &cmdBuf;
+        submit.signalSemaphoreCount = 1;
+        submit.pSignalSemaphores = &vkCtx.transferFinished[vkCtx.currentFrame];
+        VK_CHECK(vkQueueSubmit(vkCtx.transferQueue, 1, &submit, VK_NULL_HANDLE));
+        vkCtx.transferPending[vkCtx.currentFrame] = true;
+    } else {
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmdBuf, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            0, 1, &barrier, 0, nullptr, 0, nullptr);
+    }
 }
 
 static void updateRaycastDescriptors()
 {
-	if (!vkCtx.raycastDescSet || !vkCtx.tileMapBuffer)
+    auto &slot = vkCtx.raycastSlots[vkCtx.currentFrame];
+    const auto descriptor = vkCtx.raycastDescSets[vkCtx.currentFrame];
+	if (!descriptor || !slot.tileMapBuffer)
 		return;
 	
 	// Binding 0: tile map storage buffer
 	VkDescriptorBufferInfo bufInfo{};
-	bufInfo.buffer = vkCtx.tileMapBuffer;
+	bufInfo.buffer = slot.tileMapBuffer;
 	bufInfo.offset = 0;
-	bufInfo.range = vkCtx.tileMapBufferSize;
+	bufInfo.range = slot.tileMapBufferSize;
 	
 	// Binding 1: output storage image
 	VkDescriptorImageInfo imgInfo{};
@@ -416,29 +508,29 @@ static void updateRaycastDescriptors()
 	imgInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 	// Binding 2: edge offsets storage buffer
 	VkDescriptorBufferInfo offsetsInfo{};
-	offsetsInfo.buffer = vkCtx.edgeOffsetsBuffer;
+	offsetsInfo.buffer = slot.edgeOffsetsBuffer;
 	offsetsInfo.offset = 0;
-	offsetsInfo.range = vkCtx.edgeOffsetsBufferSize;
+	offsetsInfo.range = slot.edgeOffsetsBufferSize;
 
 	VkWriteDescriptorSet writes[3]{};
 	writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-	writes[0].dstSet = vkCtx.raycastDescSet;
+	writes[0].dstSet = descriptor;
 	writes[0].dstBinding = 0;
 	writes[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	writes[0].descriptorCount = 1;
 	writes[0].pBufferInfo = &bufInfo;
 	
 	writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-	writes[1].dstSet = vkCtx.raycastDescSet;
+	writes[1].dstSet = descriptor;
 	writes[1].dstBinding = 1;
 	writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 	writes[1].descriptorCount = 1;
 	writes[1].pImageInfo = &imgInfo;
 
-	if (vkCtx.edgeOffsetsBuffer)
+	if (slot.edgeOffsetsBuffer)
 	{
 		writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		writes[2].dstSet = vkCtx.raycastDescSet;
+		writes[2].dstSet = descriptor;
 		writes[2].dstBinding = 2;
 		writes[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 		writes[2].descriptorCount = 1;
@@ -514,15 +606,15 @@ static void createRaycastPipeline()
 		// Descriptor pool and set
 	VkDescriptorPoolSize poolSizes[3]{};
 	poolSizes[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; // tile map
-	poolSizes[0].descriptorCount = 1;
+	poolSizes[0].descriptorCount = VulkanContext::MAX_FRAMES_IN_FLIGHT;
 	poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;  // output
-	poolSizes[1].descriptorCount = 1;
+	poolSizes[1].descriptorCount = VulkanContext::MAX_FRAMES_IN_FLIGHT;
 	poolSizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; // edge offsets
-	poolSizes[2].descriptorCount = 1;
+	poolSizes[2].descriptorCount = VulkanContext::MAX_FRAMES_IN_FLIGHT;
 		
 		VkDescriptorPoolCreateInfo dpInfo{};
 		dpInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-		dpInfo.maxSets = 1;
+		dpInfo.maxSets = VulkanContext::MAX_FRAMES_IN_FLIGHT;
 	dpInfo.poolSizeCount = 3;
 		dpInfo.pPoolSizes = poolSizes;
 		VK_CHECK(vkCreateDescriptorPool(vkCtx.device, &dpInfo, nullptr, &vkCtx.raycastDescPool));
@@ -530,9 +622,11 @@ static void createRaycastPipeline()
 		VkDescriptorSetAllocateInfo allocInfo{};
 		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 		allocInfo.descriptorPool = vkCtx.raycastDescPool;
-		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts = &vkCtx.raycastDescSetLayout;
-		VK_CHECK(vkAllocateDescriptorSets(vkCtx.device, &allocInfo, &vkCtx.raycastDescSet));
+		allocInfo.descriptorSetCount = VulkanContext::MAX_FRAMES_IN_FLIGHT;
+		const VkDescriptorSetLayout layouts[VulkanContext::MAX_FRAMES_IN_FLIGHT] = {
+            vkCtx.raycastDescSetLayout, vkCtx.raycastDescSetLayout};
+        allocInfo.pSetLayouts = layouts;
+		VK_CHECK(vkAllocateDescriptorSets(vkCtx.device, &allocInfo, vkCtx.raycastDescSets));
 		
 		OutputDebugStringA("Vulkan raycast GPU pipeline created successfully\n");
 	}
@@ -549,7 +643,7 @@ static void createRaycastPipeline()
 		vkCtx.raycastPipeline = VK_NULL_HANDLE;
 		vkCtx.raycastPipelineLayout = VK_NULL_HANDLE;
 		vkCtx.raycastDescSetLayout = VK_NULL_HANDLE;
-		vkCtx.raycastDescSet = VK_NULL_HANDLE;
+		for (auto &descriptor : vkCtx.raycastDescSets) descriptor = VK_NULL_HANDLE;
 	}
 }
 
@@ -602,7 +696,12 @@ static void createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPr
 	info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	info.size = size;
 	info.usage = usage;
-	info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    const uint32_t families[2] = {vkCtx.graphicsQueueFamily, vkCtx.transferQueueFamily};
+    const bool crossQueue = vkCtx.dedicatedTransfer &&
+        (usage & (VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT));
+    info.sharingMode = crossQueue ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
+    info.queueFamilyIndexCount = crossQueue ? 2 : 0;
+    info.pQueueFamilyIndices = crossQueue ? families : nullptr;
 	VK_CHECK(vkCreateBuffer(vkCtx.device, &info, nullptr, &buffer));
 
 	VkMemoryRequirements req{};
@@ -688,13 +787,12 @@ static void createVulkanTexture(uint32_t width, uint32_t height)
 	destroyStaging();
 	vkCtx.stagingRowPitch = static_cast<VkDeviceSize>(width) * 4;
 
-    // Create or resize RGB input storage buffer for compute path
-    createOrResizeRGBInputBuffer(width, height);
-    // Create compute pipeline and descriptors once
-    if (!vkCtx.computePipeline)
-        createComputePipeline();
-    // Update descriptors to point to the current image/buffer
-    updateComputeDescriptors();
+    if (!state.raycast.enabled)
+    {
+        createOrResizeRGBInputBuffer(width, height, config.value("indexedVideo", true));
+        if (!vkCtx.computePipeline) createComputePipeline();
+        updateComputeDescriptors();
+    }
     
     // Create raycast GPU pipeline once
     if (!vkCtx.raycastPipeline)
@@ -704,10 +802,10 @@ static void createVulkanTexture(uint32_t width, uint32_t height)
 
 	for (uint32_t i = 0; i < VulkanContext::MAX_FRAMES_IN_FLIGHT; ++i)
 	{
-		vkCtx.previousFrameData[i].resize(static_cast<size_t>(width) * height * 3);
+        std::vector<uint8_t>{}.swap(vkCtx.previousFrameData[i]);
 		vkCtx.forceFullUpdate[i] = true;
 	}
-	vkCtx.raycastDescriptorsDirty = true;
+	for (auto &slot : vkCtx.raycastSlots) slot.descriptorsDirty = true;
 	vkCtx.textureWidth = width;
 	vkCtx.textureHeight = height;
 	vkCtx.textureImageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -808,6 +906,16 @@ void recreateSwapchain(uint32_t width, uint32_t height)
 	info.preTransform = caps.currentTransform;
 	info.compositeAlpha = alpha;
 	info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+	const auto requestedMode = config.value("vulkanPresentMode", std::string{"fifo"});
+	const VkPresentModeKHR preferred = requestedMode == "mailbox" ? VK_PRESENT_MODE_MAILBOX_KHR
+		: requestedMode == "immediate" ? VK_PRESENT_MODE_IMMEDIATE_KHR
+        : requestedMode == "fifo_relaxed" ? VK_PRESENT_MODE_FIFO_RELAXED_KHR : VK_PRESENT_MODE_FIFO_KHR;
+	uint32_t modeCount = 0;
+	VK_CHECK(vkGetPhysicalDeviceSurfacePresentModesKHR(vkCtx.physicalDevice, vkCtx.surface, &modeCount, nullptr));
+	std::vector<VkPresentModeKHR> modes(modeCount);
+	VK_CHECK(vkGetPhysicalDeviceSurfacePresentModesKHR(vkCtx.physicalDevice, vkCtx.surface, &modeCount, modes.data()));
+	if (std::find(modes.begin(), modes.end(), preferred) != modes.end())
+		info.presentMode = preferred;
 	info.clipped = VK_TRUE;
 	info.oldSwapchain = vkCtx.swapchain;
 	VkSwapchainKHR swapchain = VK_NULL_HANDLE;
@@ -826,13 +934,21 @@ void recreateSwapchain(uint32_t width, uint32_t height)
 	semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
 	for (auto &semaphore : vkCtx.renderFinishedSemaphores)
 		VK_CHECK(vkCreateSemaphore(vkCtx.device, &semaphoreInfo, nullptr, &semaphore));
-	vkCtx.swapchainNeedsRebuild = false;
+    vkCtx.lastActualPresentNs = vkCtx.lastPresentIntervalNs = vkCtx.lastPresentMarginNs = 0;
+    vkCtx.refreshDurationNs = 0;
+    if (vkCtx.getRefreshCycleDuration) {
+        VkRefreshCycleDurationGOOGLE duration{};
+        if (vkCtx.getRefreshCycleDuration(vkCtx.device, vkCtx.swapchain, &duration) == VK_SUCCESS)
+            vkCtx.refreshDurationNs = duration.refreshDuration;
+    }
+    vkCtx.swapchainNeedsRebuild = false;
 }
 
 void handleResizeVulkan(uint32_t newW, uint32_t newH)
 {
 	if (!vkCtx.swapchain || !newW || !newH) return;
 	recreateSwapchain(newW, newH);
+	state.frameTiming.dirtyFrame = true;
 	if (state.raycast.enabled)
 		resizeVulkanTexture(vkCtx.swapchainExtent.width, vkCtx.swapchainExtent.height);
 }
@@ -863,9 +979,16 @@ void initializeVulkan()
 	instInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
 	instInfo.pApplicationInfo = &appInfo;
 
-	const char *exts[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
-	instInfo.enabledExtensionCount = 2;
-	instInfo.ppEnabledExtensionNames = exts;
+    uint32_t instanceExtensionCount = 0;
+    VK_CHECK(vkEnumerateInstanceExtensionProperties(nullptr, &instanceExtensionCount, nullptr));
+    std::vector<VkExtensionProperties> instanceExtensions(instanceExtensionCount);
+    VK_CHECK(vkEnumerateInstanceExtensionProperties(nullptr, &instanceExtensionCount, instanceExtensions.data()));
+    const bool properties2Available = std::any_of(instanceExtensions.begin(), instanceExtensions.end(),
+        [](const auto &ext) { return std::strcmp(ext.extensionName, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME) == 0; });
+    std::vector<const char *> exts{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+    if (properties2Available) exts.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+    instInfo.enabledExtensionCount = static_cast<uint32_t>(exts.size());
+    instInfo.ppEnabledExtensionNames = exts.data();
 
 	VK_CHECK(vkCreateInstance(&instInfo, nullptr, &vkCtx.instance));
 
@@ -986,23 +1109,79 @@ void initializeVulkan()
 		}
 	}
 
-	float qPriority = 1.0f;
-	VkDeviceQueueCreateInfo qInfo = {};
-	qInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-	qInfo.queueFamilyIndex = vkCtx.graphicsQueueFamily;
-	qInfo.queueCount = 1;
-	qInfo.pQueuePriorities = &qPriority;
-
-	VkDeviceCreateInfo devInfo = {};
-	devInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-	devInfo.queueCreateInfoCount = 1;
-	devInfo.pQueueCreateInfos = &qInfo;
-	const char *devExts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-	devInfo.enabledExtensionCount = 1;
-	devInfo.ppEnabledExtensionNames = devExts;
-
-	VK_CHECK(vkCreateDevice(vkCtx.physicalDevice, &devInfo, nullptr, &vkCtx.device));
-	vkGetDeviceQueue(vkCtx.device, vkCtx.graphicsQueueFamily, 0, &vkCtx.graphicsQueue);
+    vkCtx.transferQueueFamily = vkCtx.graphicsQueueFamily;
+    if (config.value("vulkanTransferQueue", true)) {
+        for (uint32_t i = 0; i < qFamilyCount; ++i) {
+            if (qFamilies[i].queueCount && (qFamilies[i].queueFlags & VK_QUEUE_TRANSFER_BIT) &&
+                !(qFamilies[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT))) {
+                vkCtx.transferQueueFamily = i;
+                vkCtx.dedicatedTransfer = true;
+                break;
+            }
+        }
+    }
+    float qPriority = 1.0f;
+    VkDeviceQueueCreateInfo queues[2]{};
+    for (auto &queue : queues) {
+        queue.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+        queue.queueCount = 1;
+        queue.pQueuePriorities = &qPriority;
+    }
+    queues[0].queueFamilyIndex = vkCtx.graphicsQueueFamily;
+    queues[1].queueFamilyIndex = vkCtx.transferQueueFamily;
+    uint32_t deviceExtensionCount = 0;
+    VK_CHECK(vkEnumerateDeviceExtensionProperties(vkCtx.physicalDevice, nullptr, &deviceExtensionCount, nullptr));
+    std::vector<VkExtensionProperties> deviceExtensions(deviceExtensionCount);
+    VK_CHECK(vkEnumerateDeviceExtensionProperties(vkCtx.physicalDevice, nullptr, &deviceExtensionCount, deviceExtensions.data()));
+    const auto supports = [&](const char *name) {
+        return std::any_of(deviceExtensions.begin(), deviceExtensions.end(),
+            [&](const auto &ext) { return std::strcmp(ext.extensionName, name) == 0; });
+    };
+    std::vector<const char *> devExts{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    VkPhysicalDeviceTimelineSemaphoreFeaturesKHR timelineFeature{};
+    timelineFeature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES_KHR;
+    if (properties2Available && supports(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME) &&
+        config.value("vulkanTimelineSemaphores", true)) {
+        const auto features2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2KHR>(
+            vkGetInstanceProcAddr(vkCtx.instance, "vkGetPhysicalDeviceFeatures2KHR"));
+        if (features2) {
+            VkPhysicalDeviceFeatures2KHR features{};
+            features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2_KHR;
+            features.pNext = &timelineFeature;
+            features2(vkCtx.physicalDevice, &features);
+            if (timelineFeature.timelineSemaphore) devExts.push_back(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+        }
+    }
+    const bool displayTiming = config.value("vulkanPresentTiming", false) && supports(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+    if (displayTiming) devExts.push_back(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+    VkDeviceCreateInfo devInfo{};
+    devInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+    devInfo.queueCreateInfoCount = vkCtx.dedicatedTransfer ? 2 : 1;
+    devInfo.pQueueCreateInfos = queues;
+    devInfo.enabledExtensionCount = static_cast<uint32_t>(devExts.size());
+    devInfo.ppEnabledExtensionNames = devExts.data();
+    if (timelineFeature.timelineSemaphore) devInfo.pNext = &timelineFeature;
+    VK_CHECK(vkCreateDevice(vkCtx.physicalDevice, &devInfo, nullptr, &vkCtx.device));
+    vkGetDeviceQueue(vkCtx.device, vkCtx.graphicsQueueFamily, 0, &vkCtx.graphicsQueue);
+    vkGetDeviceQueue(vkCtx.device, vkCtx.transferQueueFamily, 0, &vkCtx.transferQueue);
+    if (timelineFeature.timelineSemaphore) {
+        vkCtx.waitSemaphores = reinterpret_cast<PFN_vkWaitSemaphoresKHR>(vkGetDeviceProcAddr(vkCtx.device, "vkWaitSemaphoresKHR"));
+        if (vkCtx.waitSemaphores) {
+            VkSemaphoreTypeCreateInfoKHR type{};
+            type.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO_KHR;
+            type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE_KHR;
+            VkSemaphoreCreateInfo create{};
+            create.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+            create.pNext = &type;
+            VK_CHECK(vkCreateSemaphore(vkCtx.device, &create, nullptr, &vkCtx.graphicsTimeline));
+        }
+    }
+    OutputDebugStringA(vkCtx.graphicsTimeline ? "Vulkan frame completion: timeline semaphore\n" : "Vulkan frame completion: fences\n");
+    OutputDebugStringA(vkCtx.dedicatedTransfer ? "Vulkan raycast uploads: dedicated transfer queue\n" : "Vulkan raycast uploads: graphics queue\n");
+    if (displayTiming) {
+        vkCtx.getPastPresentationTiming = reinterpret_cast<PFN_vkGetPastPresentationTimingGOOGLE>(vkGetDeviceProcAddr(vkCtx.device, "vkGetPastPresentationTimingGOOGLE"));
+        vkCtx.getRefreshCycleDuration = reinterpret_cast<PFN_vkGetRefreshCycleDurationGOOGLE>(vkGetDeviceProcAddr(vkCtx.device, "vkGetRefreshCycleDurationGOOGLE"));
+    }
 
 	recreateSwapchain(state.ui.width, state.ui.height);
 
@@ -1020,6 +1199,12 @@ void initializeVulkan()
 	allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 	allocInfo.commandBufferCount = VulkanContext::MAX_FRAMES_IN_FLIGHT;
 	VK_CHECK(vkAllocateCommandBuffers(vkCtx.device, &allocInfo, vkCtx.commandBuffers));
+    if (vkCtx.dedicatedTransfer) {
+        poolInfo.queueFamilyIndex = vkCtx.transferQueueFamily;
+        VK_CHECK(vkCreateCommandPool(vkCtx.device, &poolInfo, nullptr, &vkCtx.transferCommandPool));
+        allocInfo.commandPool = vkCtx.transferCommandPool;
+        VK_CHECK(vkAllocateCommandBuffers(vkCtx.device, &allocInfo, vkCtx.transferCommandBuffers));
+    }
 
 	// Create per-frame semaphores and fences
 	VkSemaphoreCreateInfo semInfo = {};
@@ -1030,6 +1215,7 @@ void initializeVulkan()
 	for (uint32_t i = 0; i < VulkanContext::MAX_FRAMES_IN_FLIGHT; ++i)
 	{
 		VK_CHECK(vkCreateSemaphore(vkCtx.device, &semInfo, nullptr, &vkCtx.imageAvailableSemaphores[i]));
+        if (vkCtx.dedicatedTransfer) VK_CHECK(vkCreateSemaphore(vkCtx.device, &semInfo, nullptr, &vkCtx.transferFinished[i]));
 		VK_CHECK(vkCreateFence(vkCtx.device, &fenceInfo, nullptr, &vkCtx.inFlightFences[i]));
 	}
 
@@ -1053,17 +1239,45 @@ void renderFrameVk()
 	size_t frameIdx = state.transientVDX ? state.transient_frame_index : state.currentFrameIndex;
 	if (!vdx || vdx->frameData.empty()) return;
 	frameIdx = std::min(frameIdx, vdx->frameData.size() - 1);
-	const auto pixels = presentationPixels(vdx, frameIdx);
+    const auto indexed = config.value("indexedVideo", true)
+        ? indexedPresentationPixels(vdx, frameIdx) : IndexedPresentation{};
+    const bool useIndices = !indexed.indices.empty();
+    const auto pixels = useIndices ? indexed.indices : presentationPixels(vdx, frameIdx);
+    if (vkCtx.inputBufferIndexed != useIndices)
+    {
+        // Changing buffer layout is infrequent; retire both slots before
+        // replacing their shared allocation and descriptor bindings.
+        VK_CHECK(vkDeviceWaitIdle(vkCtx.device));
+        createOrResizeRGBInputBuffer(vkCtx.textureWidth, vkCtx.textureHeight, useIndices);
+        updateComputeDescriptors();
+        for (auto &previous : vkCtx.previousFrameData) std::vector<uint8_t>{}.swap(previous);
+        for (auto &force : vkCtx.forceFullUpdate) force = true;
+    }
 	if (!beginVulkanFrame()) return;
 	const uint32_t frame = vkCtx.currentFrame;
 	auto &previous = vkCtx.previousFrameData[frame];
-	const auto changed = getChangedRowsAndUpdatePrevious(pixels, previous, MIN_CLIENT_WIDTH, MIN_CLIENT_HEIGHT,
-		vkCtx.forceFullUpdate[frame] || !state.transient_animation_name.empty());
+    const bool modeChanged = vkCtx.indexedInput[frame] != useIndices;
+    const bool forceFull = vkCtx.forceFullUpdate[frame] || modeChanged;
+    const auto changed = useIndices
+        ? updateIndexedRows(pixels, previous, MIN_CLIENT_WIDTH, MIN_CLIENT_HEIGHT, forceFull,
+            indexed.source, indexed.frame, indexed.firstRow, vkCtx.indexedUploads[frame])
+        : getChangedRowsAndUpdatePrevious(pixels, previous, MIN_CLIENT_WIDTH, MIN_CLIENT_HEIGHT, forceFull);
+    vkCtx.indexedInput[frame] = useIndices;
 	vkCtx.forceFullUpdate[frame] = false;
 	vkCtx.doCompute = true;
 	vkCtx.pendingCopyRegions.clear();
-	const size_t rowBytes = static_cast<size_t>(vkCtx.textureWidth) * 3;
+    const size_t rowBytes = static_cast<size_t>(vkCtx.textureWidth) * (useIndices ? 1 : 3);
 	auto *dst = static_cast<uint8_t *>(vkCtx.mappedRGBInput) + frame * vkCtx.rgbInputFrameStride;
+    if (useIndices)
+    {
+        const auto palette = packVideoPalette(indexed.palette);
+        if (forceFull || vkCtx.previousPalettes[frame] != palette)
+        {
+            std::memcpy(dst + videoPaletteOffset(vkCtx.textureWidth, vkCtx.textureHeight, 1),
+                palette.data(), sizeof(palette));
+            vkCtx.previousPalettes[frame] = palette;
+        }
+    }
 	if (!changed.empty())
 	{
 		size_t start = changed[0], end = start;
@@ -1110,7 +1324,7 @@ void renderFrameRaycastVk()
 	// Assume modified to use pitch
 	renderRaycastView(tileMap, player, dst, pitch, vkCtx.textureWidth, vkCtx.textureHeight);
 	// The compatibility CPU renderer emits BGRA; storage shaders use RGBA8.
-	for (size_t i = 0; i < static_cast<size_t>(imageSize); i += 4) std::swap(dst[i], dst[i + 2]);
+	swizzleBGRAtoRGBA(dst, static_cast<size_t>(imageSize) / 4);
 
 	// Full-image copy region
 	vkCtx.pendingCopyRegions.clear();
@@ -1167,8 +1381,8 @@ void renderFrameRaycastVkGPU()
 	beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	VK_CHECK(vkBeginCommandBuffer(cmdBuf, &beginInfo));
 	uploadRaycastBuffers(tileMap, cmdBuf);
-	if (vkCtx.raycastDescriptorsDirty)
-	{ updateRaycastDescriptors(); vkCtx.raycastDescriptorsDirty = false; }
+	if (vkCtx.raycastSlots[frame].descriptorsDirty)
+	{ updateRaycastDescriptors(); vkCtx.raycastSlots[frame].descriptorsDirty = false; }
 
 	
 	// Transition texture to GENERAL layout for compute shader write
@@ -1197,7 +1411,7 @@ void renderFrameRaycastVkGPU()
 	
 	// Bind raycast compute pipeline
 	vkCmdBindPipeline(cmdBuf, VK_PIPELINE_BIND_POINT_COMPUTE, vkCtx.raycastPipeline);
-	vkCmdBindDescriptorSets(cmdBuf, VK_PIPELINE_BIND_POINT_COMPUTE, vkCtx.raycastPipelineLayout, 0, 1, &vkCtx.raycastDescSet, 0, nullptr);
+	vkCmdBindDescriptorSets(cmdBuf, VK_PIPELINE_BIND_POINT_COMPUTE, vkCtx.raycastPipelineLayout, 0, 1, &vkCtx.raycastDescSets[frame], 0, nullptr);
 	vkCmdPushConstants(cmdBuf, vkCtx.raycastPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
 	
 	// Dispatch compute shader
@@ -1273,20 +1487,8 @@ void renderFrameRaycastVkGPU()
 	
 	VK_CHECK(vkEndCommandBuffer(cmdBuf));
 	
-	VkSubmitInfo submitInfo{};
-	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-	VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
-	submitInfo.waitSemaphoreCount = 1;
-	submitInfo.pWaitSemaphores = &vkCtx.imageAvailableSemaphores[frame];
-	submitInfo.pWaitDstStageMask = &waitStage;
-	submitInfo.commandBufferCount = 1;
-	submitInfo.pCommandBuffers = &cmdBuf;
-	submitInfo.signalSemaphoreCount = 1;
-	submitInfo.pSignalSemaphores = &vkCtx.renderFinishedSemaphores[imgIdx];
-	
-	VK_CHECK(vkResetFences(vkCtx.device, 1, &vkCtx.inFlightFences[frame]));
-	VK_CHECK(vkQueueSubmit(vkCtx.graphicsQueue, 1, &submitInfo, vkCtx.inFlightFences[frame]));
-	
+	submitGraphics(cmdBuf, imgIdx);
+
 	VkPresentInfoKHR presentInfo{};
 	presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
 	presentInfo.waitSemaphoreCount = 1;
@@ -1295,7 +1497,7 @@ void renderFrameRaycastVkGPU()
 	presentInfo.pSwapchains = &vkCtx.swapchain;
 	presentInfo.pImageIndices = &imgIdx;
 	
-	vkCheckPresent(vkQueuePresentKHR(vkCtx.graphicsQueue, &presentInfo));
+	queuePresent(presentInfo);
 	
 	vkCtx.currentFrame = (vkCtx.currentFrame + 1) % VulkanContext::MAX_FRAMES_IN_FLIGHT;
 	if (vkCtx.swapchainNeedsRebuild) handleResizeVulkan(state.ui.width, state.ui.height);
@@ -1358,7 +1560,8 @@ void presentFrame()
 		// Dispatch compute
 		vkCmdBindPipeline(cmdBuf, VK_PIPELINE_BIND_POINT_COMPUTE, vkCtx.computePipeline);
 		vkCmdBindDescriptorSets(cmdBuf, VK_PIPELINE_BIND_POINT_COMPUTE, vkCtx.computePipelineLayout, 0, 1, &vkCtx.computeDescSets[frame], 0, nullptr);
-		uint32_t pcVals[2] = {vkCtx.textureWidth, vkCtx.textureHeight};
+        uint32_t pcVals[3] = {vkCtx.textureWidth, vkCtx.textureHeight,
+            vkCtx.indexedInput[frame] ? 1u : 0u};
 		vkCmdPushConstants(cmdBuf, vkCtx.computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pcVals), pcVals);
 		uint32_t gx = (vkCtx.textureWidth + 7u) / 8u;
 		uint32_t gy = (vkCtx.textureHeight + 7u) / 8u;
@@ -1454,19 +1657,7 @@ void presentFrame()
 
 	VK_CHECK(vkEndCommandBuffer(cmdBuf));
 
-	VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
-	VkSubmitInfo submit = {};
-	submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-	submit.waitSemaphoreCount = 1;
-	submit.pWaitSemaphores = &vkCtx.imageAvailableSemaphores[frame];
-	submit.pWaitDstStageMask = &waitStage;
-	submit.commandBufferCount = 1;
-	submit.pCommandBuffers = &cmdBuf;
-	submit.signalSemaphoreCount = 1;
-	submit.pSignalSemaphores = &vkCtx.renderFinishedSemaphores[imgIdx];
-
-	VK_CHECK(vkResetFences(vkCtx.device, 1, &vkCtx.inFlightFences[frame]));
-	VK_CHECK(vkQueueSubmit(vkCtx.graphicsQueue, 1, &submit, vkCtx.inFlightFences[frame]));
+	submitGraphics(cmdBuf, imgIdx);
 
 	VkPresentInfoKHR present = {};
 	present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -1475,7 +1666,7 @@ void presentFrame()
 	present.swapchainCount = 1;
 	present.pSwapchains = &vkCtx.swapchain;
 	present.pImageIndices = &imgIdx;
-	vkCheckPresent(vkQueuePresentKHR(vkCtx.graphicsQueue, &present));
+	queuePresent(present);
 
 	vkCtx.currentFrame = (vkCtx.currentFrame + 1) % VulkanContext::MAX_FRAMES_IN_FLIGHT;
 	if (vkCtx.swapchainNeedsRebuild) handleResizeVulkan(state.ui.width, state.ui.height);
@@ -1505,10 +1696,13 @@ void cleanupVulkan()
 	for (uint32_t i = 0; i < VulkanContext::MAX_FRAMES_IN_FLIGHT; ++i)
 	{
 		if (vkCtx.imageAvailableSemaphores[i]) vkDestroySemaphore(vkCtx.device, vkCtx.imageAvailableSemaphores[i], nullptr);
+        if (vkCtx.transferFinished[i]) vkDestroySemaphore(vkCtx.device, vkCtx.transferFinished[i], nullptr);
 		if (vkCtx.inFlightFences[i]) vkDestroyFence(vkCtx.device, vkCtx.inFlightFences[i], nullptr);
 	}
 	for (auto semaphore : vkCtx.renderFinishedSemaphores)
 		if (semaphore) vkDestroySemaphore(vkCtx.device, semaphore, nullptr);
+    if (vkCtx.graphicsTimeline) vkDestroySemaphore(vkCtx.device, vkCtx.graphicsTimeline, nullptr);
+    if (vkCtx.transferCommandPool) vkDestroyCommandPool(vkCtx.device, vkCtx.transferCommandPool, nullptr);
 	if (vkCtx.commandPool)
 		vkDestroyCommandPool(vkCtx.device, vkCtx.commandPool, nullptr);
 	if (vkCtx.device)

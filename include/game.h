@@ -252,8 +252,17 @@ private:
 
 // Function prototypes
 void viewHandler();
-void maybeRenderFrame(bool force = false);
+void maybeRenderFrame(bool force = false, bool eventIdle = false);
 std::span<const uint8_t> presentationPixels(const VDXFile *vdx, size_t frameIndex);
+struct IndexedPresentation
+{
+    std::span<const uint8_t> indices;
+    std::array<RGBColor, 256> palette{};
+    const VDXFile *source = nullptr;
+    size_t frame = 0;
+    size_t firstRow = 0;
+};
+IndexedPresentation indexedPresentationPixels(const VDXFile *vdx, size_t frameIndex);
 void startNewGame();
 void grvKeyInput(char c);
 void grvConsoleSolve();

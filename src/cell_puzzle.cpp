@@ -105,10 +105,10 @@ int CellPuzzle::countAdjacentCloneOpportunities(const Board &board, uint8_t piec
     return opportunities; // Counts incidences, not unique empty destinations.
 }
 
-CellPuzzle::Iterator CellPuzzle::beginMoveIteration(
-    const Board &board, uint8_t piece, bool deduplicateJumps)
+void CellPuzzle::beginMoveIteration(
+    Iterator &iterator, const Board &board, uint8_t piece, bool deduplicateJumps)
 {
-    Iterator iterator;
+    iterator.count = 0;
     int occupied = 0;
     for (const int count : board.counts) occupied += count;
     iterator.reverse = 49 - occupied <= board.counts[piece - 1];
@@ -122,7 +122,7 @@ CellPuzzle::Iterator CellPuzzle::beginMoveIteration(
                 if (source < 0) break;
                 if (board.cells[source] == piece)
                 {
-                    iterator.moves.push_back({static_cast<uint8_t>(source), destination, 1});
+                    iterator.moves[iterator.count++] = {static_cast<uint8_t>(source), destination, 1};
                     break; // Native reverse iterator emits one clone per destination.
                 }
             }
@@ -130,10 +130,10 @@ CellPuzzle::Iterator CellPuzzle::beginMoveIteration(
             {
                 if (source < 0) break;
                 if (board.cells[source] == piece)
-                    iterator.moves.push_back({static_cast<uint8_t>(source), destination, 2});
+                    iterator.moves[iterator.count++] = {static_cast<uint8_t>(source), destination, 2};
             }
         }
-        return iterator;
+        return;
     }
     std::array<bool, 49> yielded{};
     for (uint8_t source = 0; source < 49; ++source)
@@ -145,7 +145,7 @@ CellPuzzle::Iterator CellPuzzle::beginMoveIteration(
             if (!board.cells[destination] && !yielded[destination])
             {
                 yielded[destination] = true;
-                iterator.moves.push_back({source, static_cast<uint8_t>(destination), 1});
+                iterator.moves[iterator.count++] = {source, static_cast<uint8_t>(destination), 1};
             }
         }
     }
@@ -159,11 +159,10 @@ CellPuzzle::Iterator CellPuzzle::beginMoveIteration(
             if (!board.cells[destination] && (!deduplicateJumps || !yielded[destination]))
             {
                 yielded[destination] = true;
-                iterator.moves.push_back({source, static_cast<uint8_t>(destination), 2});
+                iterator.moves[iterator.count++] = {source, static_cast<uint8_t>(destination), 2};
             }
         }
     }
-    return iterator;
 }
 
 void CellPuzzle::resetBestMoveList(std::vector<Move> &best, Move move)
@@ -186,10 +185,10 @@ int CellPuzzle::searchRecursive(const Board &board, uint8_t root,
     {
         owner = owner == 4 ? 1 : static_cast<uint8_t>(owner + 1);
         if (!board.counts[owner - 1]) continue;
-        iterator = beginMoveIteration(board, owner, depth == 1);
-        if (!iterator.moves.empty()) break;
+        beginMoveIteration(iterator, board, owner, depth == 1);
+        if (iterator.count != 0) break;
     }
-    if (iterator.moves.empty()) return scoreBoard(board, root, cloneBias);
+    if (iterator.count == 0) return scoreBoard(board, root, cloneBias);
     if (abortRequested_) return signedScore(bound + 1);
     const int remaining = depth - 1;
     const auto evaluate = [&](Move move)
@@ -202,7 +201,7 @@ int CellPuzzle::searchRecursive(const Board &board, uint8_t root,
     int best = evaluate(iterator.moves.front());
     if (owner != root && best < bound) return best;
     const int baseline = scoreBoard(board, root, cloneBias);
-    for (size_t i = 1; i < iterator.moves.size(); ++i)
+    for (size_t i = 1; i < iterator.count; ++i)
     {
         if (abortRequested_) return signedScore(bound + 1);
         const auto move = iterator.moves[i];
@@ -213,7 +212,7 @@ int CellPuzzle::searchRecursive(const Board &board, uint8_t root,
         best = owner == root ? std::max(best, score) : std::min(best, score);
         if (owner != root && best < bound) return best;
         if (remaining == 0 && iterator.reverse && move.kind == 2)
-            while (i + 1 < iterator.moves.size() &&
+            while (i + 1 < iterator.count &&
                 iterator.moves[i + 1].destination == move.destination &&
                 iterator.moves[i + 1].kind == 2) ++i;
     }
@@ -223,15 +222,16 @@ int CellPuzzle::searchRecursive(const Board &board, uint8_t root,
 std::vector<CellPuzzle::Move> CellPuzzle::searchBestMove(
     const Board &board, uint8_t piece, int depth) const
 {
-    const auto iterator = beginMoveIteration(board, piece);
-    if (iterator.moves.empty()) return {};
+    Iterator iterator;
+    beginMoveIteration(iterator, board, piece);
+    if (iterator.count == 0) return {};
     int occupied = 0;
     for (const int count : board.counts) occupied += count;
     if (occupied == board.counts[piece - 1]) depth = 0;
     std::vector<Move> best;
     int bestScore = -127;
     const int baseline = scoreBoard(board, piece, 0);
-    for (size_t i = 0; i < iterator.moves.size(); ++i)
+    for (size_t i = 0; i < iterator.count; ++i)
     {
         if (abortRequested_ && !best.empty()) break;
         const auto move = iterator.moves[i];
@@ -264,13 +264,14 @@ std::vector<CellPuzzle::RankedMove> CellPuzzle::buildRankedMoveList(
     const Board &board, uint8_t piece) const
 {
     std::vector<RankedMove> ranked; // Native reset initializes head FFFF and count zero.
-    const auto iterator = beginMoveIteration(board, piece);
+    Iterator iterator;
+    beginMoveIteration(iterator, board, piece);
     int occupied = 0;
     for (const int count : board.counts) occupied += count;
     const int depth = occupied == board.counts[piece - 1] ? 0 : 1;
     int bound = -127;
     const int baseline = scoreBoard(board, piece, 0);
-    for (size_t i = 0; i < iterator.moves.size(); ++i)
+    for (size_t i = 0; i < iterator.count; ++i)
     {
         if (abortRequested_ && !ranked.empty()) break;
         const auto move = iterator.moves[i];

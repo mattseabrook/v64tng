@@ -9,6 +9,7 @@
 #include <dxgi1_6.h>
 
 #include "d2d.h"
+#include "simd_pixels.h"
 #include "config.h"
 #include "window.h"
 #include "raycast.h"
@@ -381,9 +382,9 @@ static void initializeRaycastGPUPipeline()
 //
 // Create or resize GPU buffers for the given dimensions
 //
-static void resizeGPUBuffers(UINT width, UINT height)
+static void resizeGPUBuffers(UINT width, UINT height, bool indexed = false)
 {
-    UINT requiredSize = width * height * 3; // RGB24 format
+    const UINT requiredSize = static_cast<UINT>(videoPaletteOffset(width, height, indexed ? 1 : 3) + 256 * sizeof(uint32_t));
     
     // Only recreate if size changed
     if (d2dCtx.rgbBufferSize != requiredSize)
@@ -421,6 +422,7 @@ static void resizeGPUBuffers(UINT width, UINT height)
             throw std::runtime_error("Failed to create input RGB SRV");
         
         d2dCtx.rgbBufferSize = requiredSize;
+        d2dCtx.forceFullUpdate = true;
     }
 }
 
@@ -645,19 +647,7 @@ void resizeTexture(UINT width, UINT height)
     if (FAILED(hr))
         throw std::runtime_error("Failed D3D texture");
 
-    // Create double-buffered staging textures for pipelined CPU-to-GPU uploads
-    // This avoids GPU stalls by writing to one staging texture while GPU reads from another
-    D3D11_TEXTURE2D_DESC stagingDesc = texDesc;
-    stagingDesc.Usage = D3D11_USAGE_STAGING;
-    stagingDesc.BindFlags = 0;
-    stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-    
-    for (UINT i = 0; i < D2D_MAX_FRAMES_IN_FLIGHT; ++i)
-    {
-        hr = d2dCtx.d3dDevice->CreateTexture2D(&stagingDesc, nullptr, d2dCtx.stagingTextures[i].GetAddressOf());
-        if (FAILED(hr))
-            throw std::runtime_error("Failed D3D staging texture");
-    }
+    // CPU staging textures are created only if the compatibility path is used.
 
     d2dCtx.frameTexture.As(&d2dCtx.frameSurface);
 
@@ -685,13 +675,14 @@ void resizeTexture(UINT width, UINT height)
     createFrameTextureSRV();
 
     d2dCtx.rowBuffer.resize(width * 4);
-    d2dCtx.frameBGRA.resize(static_cast<size_t>(width) * height * 4);
-    resizeFrameBuffers(d2dCtx.previousFrameData, d2dCtx.forceFullUpdate, width, height);
+    std::vector<uint8_t>{}.swap(d2dCtx.frameBGRA);
+    std::vector<uint8_t>{}.swap(d2dCtx.previousFrameData);
+    d2dCtx.forceFullUpdate = true;
     
     // Resize GPU buffers if compute shader is initialized
-    if (d2dCtx.computeShader)
+    if (d2dCtx.computeShader && !state.raycast.enabled)
     {
-        resizeGPUBuffers(width, height);
+        resizeGPUBuffers(width, height, config.value("indexedVideo", true));
     }
     
     // Invalidate cached blit constants since texture size changed
@@ -721,7 +712,18 @@ void renderFrameD2D()
         WaitForSingleObjectEx(d2dCtx.frameLatencyWaitableObject, 100, TRUE);
     }
 
-    std::span<const uint8_t> pixels = presentationPixels(vdx, frameIdx);
+    const auto indexed = config.value("indexedVideo", true)
+        ? indexedPresentationPixels(vdx, frameIdx) : IndexedPresentation{};
+    const bool useIndices = !indexed.indices.empty();
+    const auto pixels = useIndices ? indexed.indices : presentationPixels(vdx, frameIdx);
+    if (d2dCtx.computeShader)
+        resizeGPUBuffers(d2dCtx.textureWidth, d2dCtx.textureHeight, useIndices);
+    const bool modeChanged = d2dCtx.indexedInput != useIndices;
+    if (modeChanged) std::vector<uint8_t>{}.swap(d2dCtx.previousFrameData);
+    std::array<uint32_t, 256> palette;
+    if (useIndices) palette = packVideoPalette(indexed.palette);
+    const bool paletteChanged = useIndices && (modeChanged || d2dCtx.previousPalette != palette);
+    d2dCtx.indexedInput = useIndices;
 
     // If the content source changed (e.g., intro -> foyer, or transient start/stop),
     // force a full refresh to avoid mixing rows from the previous clip.
@@ -734,17 +736,21 @@ void renderFrameD2D()
     }
     
     // Only convert changed rows, and upload only when needed
-    auto changed = getChangedRowsAndUpdatePrevious(pixels, d2dCtx.previousFrameData, d2dCtx.textureWidth, d2dCtx.textureHeight, d2dCtx.forceFullUpdate);
+    const auto changed = useIndices
+        ? updateIndexedRows(pixels, d2dCtx.previousFrameData, d2dCtx.textureWidth, d2dCtx.textureHeight,
+            d2dCtx.forceFullUpdate || modeChanged || (paletteChanged && !d2dCtx.computeShader), indexed.source, indexed.frame, indexed.firstRow, d2dCtx.indexedUpload)
+        : getChangedRowsAndUpdatePrevious(pixels, d2dCtx.previousFrameData,
+            d2dCtx.textureWidth, d2dCtx.textureHeight, d2dCtx.forceFullUpdate || modeChanged);
     d2dCtx.forceFullUpdate = false;
     
-	if (!changed.empty())
+    if (!changed.empty() || paletteChanged)
 	{
 		if (d2dCtx.computeShader)
         {
-            // GPU compute path: upload changed RGB row ranges into a WRITE_DISCARD-mapped buffer.
-            const UINT rowBytes = d2dCtx.textureWidth * 3;
+            // GPU compute path: upload the complete RGB surface after WRITE_DISCARD.
+            const UINT rowBytes = d2dCtx.textureWidth * (useIndices ? 1u : 3u);
             const size_t totalBytes = static_cast<size_t>(rowBytes) * d2dCtx.textureHeight;
-            if (!changed.empty() && rowBytes > 0 && d2dCtx.previousFrameData.size() >= totalBytes)
+            if (rowBytes > 0 && d2dCtx.previousFrameData.size() >= totalBytes)
             {
                 D3D11_MAPPED_SUBRESOURCE mappedResource{};
                 HRESULT mapHr = d2dCtx.d3dContext->Map(
@@ -757,43 +763,31 @@ void renderFrameD2D()
                 if (SUCCEEDED(mapHr))
                 {
                     uint8_t *dst = static_cast<uint8_t *>(mappedResource.pData);
-                    // WRITE_DISCARD invalidates every byte in the resource.  Upload only
-                    // changed row runs; unchanged rows remain valid from the prior frame.
-                    size_t runStart = changed[0];
-                    size_t runEnd = changed[0];
-                    auto copyRun = [&](size_t start, size_t end)
+                    // WRITE_DISCARD may return a fresh allocation. Every byte consumed
+                    // by the full-frame compute dispatch must be initialized.
+                    std::memcpy(dst, d2dCtx.previousFrameData.data(), totalBytes);
+                    if (useIndices)
                     {
-                        const size_t offset = static_cast<size_t>(start) * rowBytes;
-                        const size_t bytes = (end - start + 1) * rowBytes;
-                        std::memcpy(dst + offset, d2dCtx.previousFrameData.data() + offset, bytes);
-                    };
-                    for (size_t i = 1; i < changed.size(); ++i)
-                    {
-                        if (changed[i] == runEnd + 1)
-                        {
-                            runEnd = changed[i];
-                        }
-                        else
-                        {
-                            copyRun(runStart, runEnd);
-                            runStart = changed[i];
-                            runEnd = changed[i];
-                        }
+                        std::memcpy(dst + videoPaletteOffset(d2dCtx.textureWidth, d2dCtx.textureHeight, 1),
+                            palette.data(), sizeof(palette));
+                        d2dCtx.previousPalette = palette;
                     }
-                    copyRun(runStart, runEnd);
 
                     d2dCtx.d3dContext->Unmap(d2dCtx.inputRGBBuffer.Get(), 0);
                 }
                 else
                 {
-                    // Do not dispatch using undefined/stale input after an upload failure.
+                    // Retry the full upload on the next tick, including static scenes.
+                    d2dCtx.forceFullUpdate = true;
+                    state.frameTiming.dirtyFrame = true;
                     return;
                 }
             }
 
             // Only update constant buffer when dimensions change (avoids redundant Map/Unmap)
             if (d2dCtx.lastConstantWidth != d2dCtx.textureWidth ||
-                d2dCtx.lastConstantHeight != d2dCtx.textureHeight)
+                d2dCtx.lastConstantHeight != d2dCtx.textureHeight ||
+                d2dCtx.lastConstantMode != (useIndices ? 1u : 0u))
             {
                 D3D11_MAPPED_SUBRESOURCE cbMapped;
                 HRESULT hr = d2dCtx.d3dContext->Map(
@@ -809,11 +803,18 @@ void renderFrameD2D()
                     UINT* constants = static_cast<UINT*>(cbMapped.pData);
                     constants[0] = d2dCtx.textureWidth;
                     constants[1] = d2dCtx.textureHeight;
-                    constants[2] = 0; // padding
+                    constants[2] = useIndices ? 1u : 0u;
                     constants[3] = 0; // padding
                     d2dCtx.d3dContext->Unmap(d2dCtx.constantBuffer.Get(), 0);
                     d2dCtx.lastConstantWidth = d2dCtx.textureWidth;
                     d2dCtx.lastConstantHeight = d2dCtx.textureHeight;
+                    d2dCtx.lastConstantMode = useIndices ? 1u : 0u;
+                }
+                else
+                {
+                    d2dCtx.forceFullUpdate = true;
+                    state.frameTiming.dirtyFrame = true;
+                    return;
                 }
             }
 
@@ -835,6 +836,17 @@ void renderFrameD2D()
         else
         {
             // CPU SIMD path with double-buffered staging texture for pipelined uploads
+            if (!d2dCtx.stagingTextures[0])
+            {
+                D3D11_TEXTURE2D_DESC staging{};
+                d2dCtx.frameTexture->GetDesc(&staging);
+                staging.Usage = D3D11_USAGE_STAGING;
+                staging.BindFlags = 0;
+                staging.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+                for (auto &texture : d2dCtx.stagingTextures)
+                    if (FAILED(d2dCtx.d3dDevice->CreateTexture2D(&staging, nullptr, texture.GetAddressOf())))
+                        throw std::runtime_error("Failed D3D CPU staging texture");
+            }
             // Use alternating staging textures to avoid GPU stalls (similar to Vulkan approach)
             UINT stagingIdx = d2dCtx.currentStagingIndex;
             d2dCtx.currentStagingIndex = (d2dCtx.currentStagingIndex + 1) % D2D_MAX_FRAMES_IN_FLIGHT;
@@ -842,18 +854,28 @@ void renderFrameD2D()
             ID3D11Texture2D* currentStaging = d2dCtx.stagingTextures[stagingIdx].Get();
             
             D3D11_MAPPED_SUBRESOURCE mapped;
-            // Use WRITE_DISCARD to avoid GPU stall - tells driver we don't care about previous contents
-            HRESULT hr = d2dCtx.d3dContext->Map(currentStaging, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+            // Staging resources use MAP_WRITE; only the copied row regions are consumed.
+            HRESULT hr = d2dCtx.d3dContext->Map(currentStaging, 0, D3D11_MAP_WRITE, 0, &mapped);
             if (SUCCEEDED(hr))
             {
                 uint8_t* stagingData = static_cast<uint8_t*>(mapped.pData);
                 const UINT rowPitch = mapped.RowPitch;
                 
+                std::array<uint32_t, 256> bgraPalette;
+                if (useIndices)
+                    for (size_t i = 0; i < palette.size(); ++i)
+                        bgraPalette[i] = (palette[i] & 0xff00ff00u) |
+                            ((palette[i] & 255u) << 16) | ((palette[i] >> 16) & 255u);
                 for (size_t y : changed)
                 {
                     uint8_t* destRow = stagingData + y * rowPitch;
-                    convertRGBRowToBGRA(pixels.data() + y * d2dCtx.textureWidth * 3, destRow, d2dCtx.textureWidth);
+                    if (useIndices)
+                        convertIndexedRowToBGRA(pixels.data() + y * d2dCtx.textureWidth,
+                            bgraPalette.data(), destRow, d2dCtx.textureWidth);
+                    else
+                        convertRGBRowToBGRA(pixels.data() + y * d2dCtx.textureWidth * 3, destRow, d2dCtx.textureWidth);
                 }
+                if (useIndices) d2dCtx.previousPalette = palette;
                 
                 d2dCtx.d3dContext->Unmap(currentStaging, 0);
                 
@@ -861,7 +883,7 @@ void renderFrameD2D()
                 if (!changed.empty())
                 {
                     // changed is already returned in ascending order; merge into contiguous regions
-                    std::vector<size_t> sorted(changed.begin(), changed.end());
+                    const auto &sorted = changed;
                     
                     size_t regionStart = sorted[0];
                     size_t regionEnd = sorted[0];
@@ -899,6 +921,12 @@ void renderFrameD2D()
                     // Copy final region
                     copyRegion(regionStart, regionEnd);
                 }
+            }
+            else
+            {
+                d2dCtx.forceFullUpdate = true;
+                state.frameTiming.dirtyFrame = true;
+                return;
             }
         }
     }

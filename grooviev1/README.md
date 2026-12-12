@@ -75,11 +75,9 @@ Only Windows builds deploy into the repository-local `../T7G` directory.
 destination. No target deploys to `/mnt/T7G` implicitly.
 
 The checked-in executable from the old GCC build has been removed. Generate
-platform artifacts with the commands above. Native Linux/macOS RGB authoring
-retains the existing `--raw` RGB24 input requirement; Windows uses WIC for
-image loading. The indexed-PNG workflow remains available through `frames.py`
-and Pillow. Archive, font, GRV and indexed-byte commands share their portable
-implementations across the targets.
+platform artifacts with the commands above. Image-sequence encoding uses
+ImageMagick's `magick` executable on PATH on all three platforms. Raw RGB24
+input and the archive, font, GRV and indexed-byte commands run directly.
 
 ### Platform prerequisites and examples
 
@@ -222,6 +220,9 @@ Option values and paths following value-taking options are preserved verbatim.
 | `w` | `width` | RAW input width. |
 | `ht` | `height` | RAW input height; `h` is reserved for help. |
 | `rs` | `resize` | Nearest-neighbour output geometry. |
+| `ft` | `fit` | Fit images within a black canvas. |
+| `fc` | `fill` | Fill the canvas and center-crop the overflow. |
+| `sp` | `stable-palette` | Keep one palette throughout an RGB sequence. |
 | `dc` | `dos-canonical` | Resize to 640x320. |
 | `f` | `fps` | VDX header frame rate. |
 | `q` | `lower-intermediate-quality` | Intermediate-frame quantization. |
@@ -317,6 +318,13 @@ or
 grooviev1.exe --output out.vdx --input-dir frames [options]
 ```
 
+The Summer Camp menu fills the 640×320 scene with a center crop and uses one palette throughout.
+
+```bash
+grooviev1/build/grooviev1-native encode --input-dir mods/summercamp \
+    --output mods/summercamp/menu.vdx --fill 640x320 --stable-palette --compress --fps 15
+```
+
 Options:
 - `--output PATH` output VDX path (required)
 - `--input-dir DIR` discover input frames from directory (sorted lexicographically); cannot be combined with explicit frames; RAW mode discovers only `.raw` files
@@ -324,6 +332,9 @@ Options:
 - `--width N` width in pixels (required for `--raw`; must be `640`)
 - `--height N` height in pixels (required for `--raw`; `4..480`, divisible by `4`)
 - `--resize WxH` resize all frames before encoding (width `640`, height `4..480`, divisible by `4`; nearest-neighbour)
+- `--fit WxH` resize image inputs using Lanczos and center them on a black canvas of the given size (same dimension limits as `--resize`)
+- `--fill WxH` resize image inputs using Lanczos to cover the canvas, then crop excess pixels equally from opposite edges
+- `--stable-palette` derive one 256-color palette from the sequence and disable local palette edits. Pixels keep their displayed shade when it still closely matches the source and switching shades would barely improve the match.
 - `--dos-canonical` shorthand for `--resize 640x320`
 - `--fps N` VDX header frame rate, `1..65535` (default: `15`)
 - `--wav PATH` optional WAV source for `0x80` interleave
@@ -462,6 +473,22 @@ grooviev1.exe fnt-list --fnt SPHINX.FNT
 Prints detected character-map size, glyph count, glyph metadata, dimensions,
 and the ASCII codes mapped to each glyph index.
 
+### Convert a TTF to SPHINX.FNT
+
+```bash
+grooviev1.exe fnt-from-ttf input.ttf SPHINX.FNT
+grooviev1.exe fnt-from-ttf input.ttf SPHINX.FNT --pixel-scale 2
+```
+
+ImageMagick `magick` is required. The default character set is ASCII letters,
+digits, and space. `--characters TEXT` restricts it to the supplied letters and
+digits; other characters map to a blank. `--pixel-scale 2`, `3`, or `4`
+produces thresholded, nearest-neighbor enlarged glyphs. The converter fits the
+DOS font buffer and 32-row clear region, and limits 14 repeated glyphs to the
+640-pixel screen. It uses the retail menu's grayscale palette by default.
+`--palette-vdx SCENE.vdx` instead selects ink indices from that video's first
+still palette; changing the palette later can change the font's colors.
+
 ### Extract SPHINX.FNT Glyph Bitmaps
 
 ```bash
@@ -503,7 +530,7 @@ extraction and repacking; the character map is checked against the table.
   `v32tng.exe` VA `0041A088h`. The two original tables are identical.
 - `--lower-intermediate-quality` is optional and only affects frames from
   first through second-last; the last frame remains full quality.
-- Image decoding uses Windows WIC (PNG/BMP/JPEG/TIFF/GIF/WebP depending on installed codecs).
+- Image decoding uses ImageMagick (PNG/BMP/JPEG/TIFF/GIF/WebP depending on installed codecs).
 - WAV input is converted to unsigned 8-bit mono 22050 Hz PCM for `0x80` chunks.
 - `--hold-frames` emits real zero-payload `0x00` chunks. In DOS `V.EXE`, the
   initial `0x20` decode is not itself a timed wait, so a five-second standalone
@@ -528,6 +555,13 @@ extraction and repacking; the character map is checked against the table.
   reports the number of reduced pixels. Later deltas compare against the
   decoded still, so detail omitted from the still can be restored. Indexed
   encoding continues to reject an unrepresentable first frame.
+- DOS `V.EXE` reads a delta's payload length as a 16-bit word. If a full-detail
+  RGB delta exceeds 65,527 bytes, the encoder keeps its frame interval and
+  chooses which 4×4 tiles to retain, approximate with two colors, or send in
+  full. The budget includes palette edits and row terminators and leaves room
+  for the DOS reader's eight-byte header lookahead. Subsequent frames use the
+  displayed tiles as their starting point. This also bounds the decoded size
+  when using `--compress`.
 
 ## Example
 
@@ -543,7 +577,7 @@ grooviev1.exe \
 
 ## Lossless source-material round trip
 
-For extracted game frames, use the indexed route below. The ordinary RGB/WIC
+For extracted game frames, use the indexed route below. The ordinary RGB
 encoder rebuilds palettes; it cannot preserve original palette-slot identities.
 This route encodes independently from PNG indices and palettes, without the
 original VDX, original opcodes or compression tokens. PNGs must remain opaque
@@ -670,9 +704,8 @@ and media comparison. `mac_resources.py` handles MacBinary resource maps.
 GRV commands link `../src/grv.cpp` and `../src/rl.cpp` with headers in
 `../include`; decoder corrections therefore reach the toolkit and the engine.
 C++23 is required, including standard library `format` and `expected` support.
-On Windows, WIC supplies image loading (`ole32`, `uuid`, `windowscodecs`).
-The native Linux/macOS encoder accepts raw RGB24; Pillow in `frames.py` handles the
-portable indexed-PNG workflow. Mac resource operations need only Python's
+Image-sequence encoding uses `magick`. Pillow in `frames.py` handles the
+indexed-PNG workflow. Mac resource operations need only Python's
 standard library. No game engine process is required for media authoring.
 
 Build from the repository root without deployment:

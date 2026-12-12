@@ -4,7 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <cctype>
-#include <deque>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -14,6 +14,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <memory>
+#include "config.h"
+#include <emmintrin.h>
 
 #include "assets.h"
 #include "game.h"
@@ -23,10 +26,20 @@
 namespace
 {
 constexpr wchar_t kOverlayClass[] = L"v64tngConsoleOverlay";
-constexpr UINT kRefreshMessage = WM_APP + 0x64;
+constexpr UINT_PTR kRefreshTimer = 0xC065;
+constexpr UINT kRefreshMilliseconds = 33;
 constexpr UINT_PTR kBlinkTimer = 0xC064;
 constexpr UINT kBlinkMilliseconds = 500;
-constexpr size_t kMaximumLogLines = 50000;
+constexpr size_t kMaximumLogLines = 4096;
+constexpr size_t kLogBlockLines = 64;
+constexpr size_t kLogLineBytes = 512;
+struct LogEntry
+{
+    std::array<char, kLogLineBytes> text{};
+    uint16_t length = 0;
+};
+std::atomic<unsigned> traceMask{0}; // GRV=1, VDX=2
+std::atomic<bool> loggingEnabled{true};
 
 struct ConsoleState
 {
@@ -34,7 +47,21 @@ struct ConsoleState
 	HWND overlay = nullptr;
 	HFONT font = nullptr;
 	std::mutex linesMutex;
-	std::deque<std::string> lines;
+	// Bounded POD storage. The mutex serializes multiple producers and snapshots;
+	// publishing a head index alone would not make slot reuse race-free.
+	std::array<std::unique_ptr<LogEntry[]>, kMaximumLogLines / kLogBlockLines> lineBlocks{};
+	std::vector<std::wstring> paintedRows;
+	int paintedLineHeight = 0;
+	int paintedColumns = 0;
+	bool paintedCursor = false;
+	size_t lineHead = 0;
+	size_t lineCount = 0;
+	HDC memoryDC = nullptr;
+	HBITMAP dib = nullptr;
+	HGDIOBJ originalBitmap = nullptr;
+	void *pixels = nullptr;
+	int dibWidth = 0;
+	int dibHeight = 0;
 	std::vector<std::string> commandHistory;
 	std::wstring input;
 	size_t historyPosition = 0;
@@ -48,6 +75,19 @@ struct ConsoleState
 };
 
 ConsoleState console;
+
+LogEntry &logEntryAt(size_t index)
+{
+    auto &block = console.lineBlocks[index / kLogBlockLines];
+    if (!block) block = std::make_unique<LogEntry[]>(kLogBlockLines);
+    return block[index % kLogBlockLines];
+}
+
+int overlayHeight(int clientHeight)
+{
+    const int requested = config.value("consoleMaxHeight", 480);
+    return requested <= 0 ? clientHeight : (std::min)(clientHeight, (std::max)(requested, 120));
+}
 
 std::string trim(std::string value)
 {
@@ -106,122 +146,203 @@ std::string narrow(std::wstring_view text)
 
 void requestRefresh()
 {
-	if (!console.overlay || !console.overlayVisible)
-		return;
-	if (!console.refreshPending.exchange(true, std::memory_order_acq_rel))
-		PostMessage(console.overlay, kRefreshMessage, 0, 0);
+	// Producers touch only the atomic flag. HWND/visibility belong to the UI
+	// thread, which consumes this flag at most once per refresh timer tick.
+	console.refreshPending.store(true, std::memory_order_release);
 }
 
-std::vector<std::wstring> wrappedLogLines(int characterColumns)
+std::vector<std::wstring> wrappedLogLines(int characterColumns, int visibleRows)
 {
-	std::deque<std::string> source;
-	{
-		std::lock_guard<std::mutex> lock(console.linesMutex);
-		source = console.lines;
-	}
 	std::vector<std::wstring> result;
+	if (visibleRows <= 0)
+		return result;
 	const size_t width = static_cast<size_t>((std::max)(characterColumns, 1));
-	for (const auto &line : source)
+	const size_t wanted = static_cast<size_t>(visibleRows);
+	result.reserve(wanted);
+	std::lock_guard<std::mutex> lock(console.linesMutex);
+	// Walk from the tail. At the live prompt only the visible lines are widened
+	// and wrapped, independent of the amount of retained scrollback.
+	size_t skip = console.scrollOffset;
+	size_t rowsSeen = 0;
+	for (size_t back = 0; back < console.lineCount; ++back)
 	{
-		const std::wstring wide = widen(line);
-		if (wide.empty())
+		const auto &entry = logEntryAt((console.lineHead + kMaximumLogLines - 1 - back) % kMaximumLogLines);
+		const std::wstring wide = widen({entry.text.data(), entry.length});
+		const size_t rows = (std::max)(size_t{1}, (wide.size() + width - 1) / width);
+		rowsSeen += rows;
+		for (size_t row = rows; row > 0; --row)
 		{
-			result.emplace_back();
-			continue;
+			if (skip) { --skip; continue; }
+			result.push_back(wide.substr((row - 1) * width, width));
+			if (result.size() == wanted)
+			{
+				std::ranges::reverse(result);
+				return result;
+			}
 		}
-		for (size_t offset = 0; offset < wide.size(); offset += width)
-			result.emplace_back(wide.substr(offset, width));
 	}
+	// Clamp overscroll and refill the oldest visible window on the next tick.
+	const size_t maxOffset = rowsSeen > wanted ? rowsSeen - wanted : 0;
+	if (console.scrollOffset > maxOffset)
+	{
+		console.scrollOffset = maxOffset;
+		requestRefresh();
+	}
+	std::ranges::reverse(result);
 	return result;
+}
+
+void releaseOverlayBitmap()
+{
+	if (console.memoryDC)
+	{
+		SelectObject(console.memoryDC, console.originalBitmap);
+		DeleteDC(console.memoryDC);
+	}
+	if (console.dib) DeleteObject(console.dib);
+	console.memoryDC = nullptr;
+	console.dib = nullptr;
+	console.pixels = nullptr;
+	console.dibWidth = console.dibHeight = 0;
+}
+
+void repairOverlayAlpha(uint32_t *pixels, size_t count)
+{
+	const __m128i rgbMask = _mm_set1_epi32(0x00ffffff);
+	const __m128i opaqueAlpha = _mm_set1_epi32(-16777216);
+	const __m128i backgroundAlpha = _mm_set1_epi32(-2147483647 - 1);
+	const __m128i zero = _mm_setzero_si128();
+	size_t i = 0;
+	for (; count - i >= 4; i += 4)
+	{
+		const __m128i rgb = _mm_and_si128(
+			_mm_loadu_si128(reinterpret_cast<const __m128i *>(pixels + i)), rgbMask);
+		const __m128i black = _mm_cmpeq_epi32(rgb, zero);
+		const __m128i alpha = _mm_or_si128(
+			_mm_and_si128(black, backgroundAlpha),
+			_mm_andnot_si128(black, opaqueAlpha));
+		_mm_storeu_si128(reinterpret_cast<__m128i *>(pixels + i), _mm_or_si128(rgb, alpha));
+	}
+	for (; i < count; ++i)
+		pixels[i] = (pixels[i] & 0x00ffffffu) ? (pixels[i] | 0xff000000u) : 0x80000000u;
 }
 
 void renderOverlay()
 {
-	if (!console.overlay || !console.owner || !console.overlayVisible)
-		return;
-	RECT client{};
-	GetClientRect(console.owner, &client);
-	const int width = client.right - client.left;
-	const int height = client.bottom - client.top;
-	if (width <= 0 || height <= 0)
-		return;
-
-	HDC screen = GetDC(nullptr);
-	HDC memory = CreateCompatibleDC(screen);
-	BITMAPINFO bitmap{};
-	bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-	bitmap.bmiHeader.biWidth = width;
-	bitmap.bmiHeader.biHeight = -height;
-	bitmap.bmiHeader.biPlanes = 1;
-	bitmap.bmiHeader.biBitCount = 32;
-	bitmap.bmiHeader.biCompression = BI_RGB;
-	void *pixels = nullptr;
-	HBITMAP dib = CreateDIBSection(memory, &bitmap, DIB_RGB_COLORS, &pixels, nullptr, 0);
-	if (!dib || !pixels)
-	{
-		if (dib) DeleteObject(dib);
-		DeleteDC(memory);
-		ReleaseDC(nullptr, screen);
-		return;
-	}
-	const HGDIOBJ oldBitmap = SelectObject(memory, dib);
-	const HGDIOBJ oldFont = SelectObject(memory, console.font);
-	std::fill_n(static_cast<uint32_t *>(pixels),
-		static_cast<size_t>(width) * static_cast<size_t>(height),
-		0x80000000u); // 50% black; RGB is already premultiplied.
-	SetBkMode(memory, TRANSPARENT);
-	SetTextColor(memory, RGB(255, 255, 255));
-
-	TEXTMETRIC metrics{};
-	GetTextMetrics(memory, &metrics);
-	const int cellWidth = (std::max)(metrics.tmAveCharWidth, 1L);
-	const int lineHeight = (std::max)(metrics.tmHeight + metrics.tmExternalLeading, 1L);
-	const int padding = 8;
-	const int columns = (std::max)((width - padding * 2) / cellWidth, 1);
-	const int visibleLogRows = (std::max)((height - padding * 2) / lineHeight - 1, 0);
-	const auto lines = wrappedLogLines(columns);
-	const size_t maxOffset = lines.size() > static_cast<size_t>(visibleLogRows)
-		? lines.size() - static_cast<size_t>(visibleLogRows) : 0;
-	console.scrollOffset = (std::min)(console.scrollOffset, maxOffset);
-	const size_t end = lines.size() - console.scrollOffset;
-	const size_t begin = end > static_cast<size_t>(visibleLogRows)
-		? end - static_cast<size_t>(visibleLogRows) : 0;
-	int y = padding;
-	for (size_t i = begin; i < end; ++i, y += lineHeight)
-		TextOutW(memory, padding, y, lines[i].data(), static_cast<int>(lines[i].size()));
-
-	const int inputY = height - padding - lineHeight;
-	const std::wstring prompt = L"] " + console.input;
-	TextOutW(memory, padding, inputY, prompt.data(), static_cast<int>(prompt.size()));
-	if (console.cursorVisible)
-	{
-		const int cursorX = (std::min)(padding + static_cast<int>(prompt.size()) * cellWidth,
-			width - padding - cellWidth);
-		RECT cursorRect{cursorX, inputY, cursorX + cellWidth, inputY + metrics.tmHeight};
-		FillRect(memory, &cursorRect, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-	}
-
-	// GDI does not preserve DIB alpha while drawing.  White glyph/cursor pixels
-	// are made fully opaque after drawing; untouched black remains 50% alpha.
-	auto *bgra = static_cast<uint32_t *>(pixels);
-	for (size_t i = 0;
-		i < static_cast<size_t>(width) * static_cast<size_t>(height); ++i)
-		bgra[i] = (bgra[i] & 0x00ffffffu)
-			? (bgra[i] | 0xff000000u) : 0x80000000u;
-
-	POINT destination{};
-	ClientToScreen(console.owner, &destination);
-	SIZE size{width, height};
-	POINT source{};
-	BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-	UpdateLayeredWindow(console.overlay, screen, &destination, &size, memory,
-		&source, 0, &blend, ULW_ALPHA);
-
-	SelectObject(memory, oldFont);
-	SelectObject(memory, oldBitmap);
-	DeleteObject(dib);
-	DeleteDC(memory);
-	ReleaseDC(nullptr, screen);
+    if (!console.overlay || !console.owner || !console.overlayVisible) return;
+    RECT client{};
+    GetClientRect(console.owner, &client);
+    const int width = client.right - client.left;
+    const int height = overlayHeight(client.bottom - client.top);
+    if (width <= 0 || height <= 0) return;
+    HDC screen = GetDC(nullptr);
+    bool fullPaint = !console.memoryDC || console.dibWidth != width || console.dibHeight != height;
+    if (fullPaint)
+    {
+        releaseOverlayBitmap();
+        console.memoryDC = CreateCompatibleDC(screen);
+        BITMAPINFO bitmap{};
+        bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bitmap.bmiHeader.biWidth = width;
+        bitmap.bmiHeader.biHeight = -height;
+        bitmap.bmiHeader.biPlanes = 1;
+        bitmap.bmiHeader.biBitCount = 32;
+        bitmap.bmiHeader.biCompression = BI_RGB;
+        console.dib = CreateDIBSection(console.memoryDC, &bitmap, DIB_RGB_COLORS,
+            &console.pixels, nullptr, 0);
+        if (!console.memoryDC || !console.dib || !console.pixels)
+        {
+            releaseOverlayBitmap();
+            ReleaseDC(nullptr, screen);
+            return;
+        }
+        console.originalBitmap = SelectObject(console.memoryDC, console.dib);
+        console.dibWidth = width;
+        console.dibHeight = height;
+    }
+    HDC memory = console.memoryDC;
+    auto *pixels = static_cast<uint32_t *>(console.pixels);
+    const HGDIOBJ oldFont = SelectObject(memory, console.font);
+    SetBkMode(memory, TRANSPARENT);
+    SetTextColor(memory, RGB(255, 255, 255));
+    TEXTMETRIC metrics{};
+    GetTextMetrics(memory, &metrics);
+    const int cellWidth = (std::max)(metrics.tmAveCharWidth, 1L);
+    const int lineHeight = (std::max)(metrics.tmHeight + metrics.tmExternalLeading, 1L);
+    constexpr int padding = 8;
+    const int columns = (std::max)((width - padding * 2) / cellWidth, 1);
+    const int visibleRows = (std::max)((height - padding * 2) / lineHeight - 1, 0);
+    auto rows = wrappedLogLines(columns, visibleRows);
+    rows.resize(static_cast<size_t>(visibleRows));
+    rows.push_back(L"] " + console.input);
+    fullPaint |= console.paintedLineHeight != lineHeight || console.paintedColumns != columns ||
+        console.paintedRows.size() != rows.size();
+    if (fullPaint)
+        std::fill_n(pixels, static_cast<size_t>(width) * height, 0x80000000u);
+    static std::vector<std::pair<int, int>> dirtyBands;
+    dirtyBands.clear();
+    RECT dirty{0, height, width, 0};
+    if (fullPaint) dirty = {0, 0, width, height};
+    for (size_t row = 0; row < rows.size(); ++row)
+    {
+        const bool inputRow = row + 1 == rows.size();
+        if (!fullPaint && rows[row] == console.paintedRows[row] &&
+            (!inputRow || console.cursorVisible == console.paintedCursor)) continue;
+        const int y = inputRow ? height - padding - lineHeight : padding + static_cast<int>(row) * lineHeight;
+        const int top = (std::max)(0, y);
+        const int bottom = (std::min)(height, y + lineHeight);
+        if (bottom <= top) continue;
+        std::fill_n(pixels + static_cast<size_t>(top) * width,
+            static_cast<size_t>(bottom - top) * width, 0x80000000u);
+        TextOutW(memory, padding, y, rows[row].data(), static_cast<int>(rows[row].size()));
+        if (inputRow && console.cursorVisible)
+        {
+            const int x = (std::min)(padding + static_cast<int>(rows[row].size()) * cellWidth,
+                width - padding - cellWidth);
+            RECT cursor{x, y, x + cellWidth, y + metrics.tmHeight};
+            FillRect(memory, &cursor, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+        }
+        dirtyBands.emplace_back(top, bottom);
+        dirty.top = (std::min)(dirty.top, top);
+        dirty.bottom = (std::max)(dirty.bottom, bottom);
+    }
+    // Flush batched GDI text before the CPU repairs the DIB's alpha bytes.
+    GdiFlush();
+    for (const auto &[top, bottom] : dirtyBands)
+        repairOverlayAlpha(pixels + static_cast<size_t>(top) * width,
+            static_cast<size_t>(bottom - top) * width);
+    if (dirty.bottom > dirty.top)
+    {
+        POINT destination{};
+        ClientToScreen(console.owner, &destination);
+        SIZE size{width, height};
+        POINT source{};
+        BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        UPDATELAYEREDWINDOWINFO update{};
+        update.cbSize = sizeof(update);
+        update.hdcDst = screen;
+        update.pptDst = &destination;
+        update.psize = &size;
+        update.hdcSrc = memory;
+        update.pptSrc = &source;
+        update.pblend = &blend;
+        update.dwFlags = ULW_ALPHA;
+        update.prcDirty = &dirty;
+        if (UpdateLayeredWindowIndirect(console.overlay, &update))
+        {
+            console.paintedRows = std::move(rows);
+            console.paintedLineHeight = lineHeight;
+            console.paintedColumns = columns;
+            console.paintedCursor = console.cursorVisible;
+        }
+        else
+        {
+            console.paintedRows.clear();
+            requestRefresh();
+        }
+    }
+    SelectObject(memory, oldFont);
+    ReleaseDC(nullptr, screen);
 }
 
 void setOverlayVisible(bool visible)
@@ -377,6 +498,7 @@ void commandPlay(std::string resource)
 
 void commandHelp()
 {
+	consoleLog("CONSOLE", "TRACE GRV|VDX|ALL [ON|OFF] toggles verbose trace; LOG ON|OFF toggles event logging");
 	consoleLog("CONSOLE", "+------------------------------------------------------------+");
 	consoleLog("CONSOLE", "|              V64TNG DEBUG CONSOLE HELP                    |");
 	consoleLog("CONSOLE", "+------------------------------------------------------------+");
@@ -415,6 +537,32 @@ void executeCommand(std::string command)
 		? std::string{} : trim(command.substr(separator + 1));
 	if (verb == "HELP")
 		commandHelp();
+	else if (verb == "TRACE")
+	{
+		const std::string option = upper(argument);
+		const auto space = option.find(' ');
+		const auto category = option.substr(0, space);
+		const auto value = space == std::string::npos ? "ON" : option.substr(space + 1);
+		const unsigned mask = category == "GRV" ? 1u : category == "VDX" ? 2u : category == "ALL" ? 3u : 0u;
+		if (!mask || (value != "ON" && value != "OFF"))
+			consoleLog("CONSOLE", "usage: TRACE GRV|VDX|ALL [ON|OFF]");
+		else
+		{
+			if (value == "ON") traceMask.fetch_or(mask, std::memory_order_relaxed);
+			else traceMask.fetch_and(~mask, std::memory_order_relaxed);
+			consoleLogf("CONSOLE", "trace {} {}", category, value);
+		}
+	}
+	else if (verb == "LOG")
+	{
+		const auto value = upper(argument);
+		if (value == "ON" || value == "OFF")
+		{
+			loggingEnabled.store(value == "ON", std::memory_order_relaxed);
+			requestRefresh();
+		}
+		else consoleLog("CONSOLE", "usage: LOG ON|OFF");
+	}
 	else if (verb == "LIST")
 		commandList(argument);
 	else if (verb == "SOLVE")
@@ -447,6 +595,12 @@ LRESULT CALLBACK OverlayProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
 	case WM_NCHITTEST:
 		return HTTRANSPARENT;
 	case WM_TIMER:
+		if (wParam == kRefreshTimer)
+		{
+			if (console.overlayVisible && console.refreshPending.exchange(false, std::memory_order_acq_rel))
+				renderOverlay();
+			return 0;
+		}
 		if (wParam == kBlinkTimer && console.overlayVisible)
 		{
 			console.cursorVisible = !console.cursorVisible;
@@ -454,10 +608,6 @@ LRESULT CALLBACK OverlayProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
 			return 0;
 		}
 		break;
-	case kRefreshMessage:
-		console.refreshPending.store(false, std::memory_order_release);
-		renderOverlay();
-		return 0;
 	case WM_ERASEBKGND:
 		return 1;
 	default:
@@ -485,6 +635,7 @@ void initializeGameConsole(HWND owner)
 	if (!console.overlay)
 		throw std::runtime_error("Failed to create the in-game console overlay");
 	SetTimer(console.overlay, kBlinkTimer, kBlinkMilliseconds, nullptr);
+	SetTimer(console.overlay, kRefreshTimer, kRefreshMilliseconds, nullptr);
 	consoleLog("ENGINE", "v64tng console initialized; press ~ to toggle; type HELP for commands");
 }
 
@@ -493,9 +644,11 @@ void shutdownGameConsole()
 	if (console.overlay)
 	{
 		KillTimer(console.overlay, kBlinkTimer);
+		KillTimer(console.overlay, kRefreshTimer);
 		DestroyWindow(console.overlay);
 		console.overlay = nullptr;
 	}
+	releaseOverlayBitmap();
 	console.owner = nullptr;
 }
 
@@ -508,7 +661,7 @@ void syncGameConsoleOverlay()
 	POINT point{client.left, client.top};
 	ClientToScreen(console.owner, &point);
 	SetWindowPos(console.overlay, HWND_TOP, point.x, point.y,
-		client.right - client.left, client.bottom - client.top,
+		client.right - client.left, overlayHeight(client.bottom - client.top),
 		SWP_NOACTIVATE |
 			(console.overlayVisible ? static_cast<UINT>(SWP_SHOWWINDOW) : UINT{0}));
 	requestRefresh();
@@ -630,20 +783,48 @@ bool gameConsoleMouseWheel(short delta)
 	return true;
 }
 
+bool consoleWants(std::string_view category)
+{
+	if (category == "CONSOLE" || category == "INPUT")
+		return true;
+	if (!loggingEnabled.load(std::memory_order_relaxed))
+		return false;
+	const unsigned mask = category == "GRV_TRACE" ? 1u : category == "VDX_TRACE" ? 2u : 0u;
+	return !mask || (traceMask.load(std::memory_order_relaxed) & mask) != 0;
+}
+
 void consoleLog(std::string_view category, std::string_view message)
 {
+	if (!consoleWants(category))
+		return;
 	const auto elapsed = std::chrono::duration<double>(
 		std::chrono::steady_clock::now() - console.epoch).count();
-	const std::string prefix = std::format("[{:010.3f}] [{:>8}] ", elapsed, category);
 	std::lock_guard<std::mutex> lock(console.linesMutex);
 	size_t start = 0;
 	do
 	{
 		const size_t newline = message.find('\n', start);
-		console.lines.push_back(prefix + std::string(message.substr(start,
-			newline == std::string_view::npos ? message.size() - start : newline - start)));
-		if (console.lines.size() > kMaximumLogLines)
-			console.lines.pop_front();
+		const size_t end = newline == std::string_view::npos ? message.size() : newline;
+		size_t offset = start;
+		do
+		{
+			auto &entry = logEntryAt(console.lineHead);
+			const auto prefix = std::format_to_n(entry.text.data(), kLogLineBytes,
+				"[{:010.3f}] [{:>8}] ", elapsed, category);
+			const size_t prefixSize = (std::min)(static_cast<size_t>(prefix.size), kLogLineBytes - 4);
+			size_t count = (std::min)(end - offset, kLogLineBytes - prefixSize);
+			// Split long messages without cutting a UTF-8 continuation sequence.
+			if (offset + count < end)
+				while (count && (static_cast<unsigned char>(message[offset + count]) & 0xc0) == 0x80)
+					--count;
+			if (!count && offset < end)
+				count = (std::min)(end - offset, kLogLineBytes - prefixSize);
+			std::ranges::copy(message.substr(offset, count), entry.text.begin() + prefixSize);
+			entry.length = static_cast<uint16_t>(prefixSize + count);
+			console.lineHead = (console.lineHead + 1) % kMaximumLogLines;
+			console.lineCount = (std::min)(console.lineCount + 1, kMaximumLogLines);
+			offset += count;
+		} while (offset < end);
 		if (newline == std::string_view::npos)
 			break;
 		start = newline + 1;

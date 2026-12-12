@@ -559,7 +559,7 @@ elif [[ "$BUILD_TYPE" == "SuperRelease" ]]; then
         "-O3"
         "-DNDEBUG"
         "-fno-rtti"
-        "-flto"
+        "-flto=thin"
     )
 else
     CLANG_FLAGS=(
@@ -808,10 +808,10 @@ if [[ "$BUILD_TYPE" == "Debug" ]]; then
     LINKER_ARGS+=("/debug:full")
 elif [[ "$BUILD_TYPE" == "SuperRelease" ]]; then
     OUTPUT_EXE="v64tng.exe"
-    LINKER_ARGS+=("/opt:ref" "/LTCG")
+    LINKER_ARGS+=("/opt:ref,icf" "/incremental:no" "/debug:none")
 else
     OUTPUT_EXE="v64tng.exe"
-    LINKER_ARGS+=("/opt:ref")
+    LINKER_ARGS+=("/opt:ref,icf" "/incremental:no")
 fi
 
 LINK_LOG="$BUILD_DIR/link.log"
@@ -822,9 +822,9 @@ echo -e "${COLOR_DIM}Subsystem: Console${COLOR_RESET}"
 if [[ "$BUILD_TYPE" == "Debug" ]]; then
     echo -e "${COLOR_DIM}Debug:    Full symbols${COLOR_RESET}"
 elif [[ "$BUILD_TYPE" == "SuperRelease" ]]; then
-    echo -e "${COLOR_DIM}Optimize: /opt:ref + /LTCG (LTO)${COLOR_RESET}"
+    echo -e "${COLOR_DIM}Optimize: ThinLTO + /opt:ref,icf${COLOR_RESET}"
 else
-    echo -e "${COLOR_DIM}Optimize: /opt:ref${COLOR_RESET}"
+    echo -e "${COLOR_DIM}Optimize: /opt:ref,icf${COLOR_RESET}"
 fi
 echo ""
 

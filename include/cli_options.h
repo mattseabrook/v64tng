@@ -53,6 +53,7 @@ inline constexpr CommandAlias groovieCommands[] = {
     {"e", "encode"}, {"xi", "extract-indexed"}, {"ei", "encode-indexed"},
     {"ap", "archive-pack"}, {"al", "archive-list"}, {"au", "archive-unpack"},
     {"fl", "fnt-list"}, {"fe", "fnt-extract"}, {"fp", "fnt-pack"},
+    {"tf", "fnt-from-ttf"},
     {"gd", "grv-disassemble"}, {"ga", "grv-assemble"}
 };
 
@@ -77,9 +78,13 @@ struct GroovieOption
     bool takesValue;
 };
 inline constexpr GroovieOption groovieOptions[] = {
+    {"pv", "palette-vdx", "--palette-vdx", true},
+    {"cs", "characters", "--characters", true},
     {"o", "output", "--output", true}, {"i", "input-dir", "--input-dir", true},
     {"a", "wav", "--wav", true}, {"w", "width", "--width", true},
     {"ht", "height", "--height", true}, {"rs", "resize", "--resize", true},
+    {"ft", "fit", "--fit", true},
+    {"fc", "fill", "--fill", true}, {"sp", "stable-palette", "--stable-palette", false},
     {"dc", "dos-canonical", "--dos-canonical", false}, {"f", "fps", "--fps", true},
     {"q", "lower-intermediate-quality", "--lower-intermediate-quality", true},
     {"ac", "audio-chunk-bytes", "--audio-chunk-bytes", true},

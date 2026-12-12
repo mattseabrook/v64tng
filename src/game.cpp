@@ -18,7 +18,6 @@
 #include <bit>
 #include <numbers>
 #include <type_traits>
-#include <unordered_set>
 
 #include "game.h"
 #include "window.h"
@@ -33,6 +32,7 @@
 #include "grv_runtime.h"
 #include "grv_palette_fade.h"
 #include "console.h"
+#include "binary_file.h"
 
 #ifdef _WIN32
 #include "update.h"
@@ -52,6 +52,10 @@ static bool grvHoldBlackFrame = false;
 static uint8_t grvPresentationLevel = 0xff;
 static std::vector<uint8_t> grvFadedPresentationFrame;
 static std::vector<uint8_t> grvPaletteFadeFrame;
+static std::vector<uint8_t> grvPaletteFadeIndices;
+static std::array<RGBColor, 256> grvPaletteFadePalette{};
+static const VDXFile *grvFadeSource = nullptr;
+static size_t grvFadeFrame = 0, grvFadeFirstRow = 0;
 static bool grvPaletteFadeActive = false;
 static bool previousGrvVideoWasForegroundStill = false;
 static bool optionalVielogoPlayed = false;
@@ -282,37 +286,75 @@ const std::vector<uint32_t> &raycastEntityPixels()
 void compositeRaycastIntro(uint8_t *bgra, int pitch, int width, int height)
 {
     const auto &g=ghostEntity;
-    if (!g.active || !g.asset || !state.raycast.map) return;
+    if (!g.active || !g.asset || !state.raycast.map || width <= 0 || height <= 0) return;
     const auto sample=ghostChaseFrame(g.elapsed,g.asset->fps,g.asset->firstActorFrame,g.asset->lastActorFrame);
     const auto &texture=g.asset->frames[sample.first];
     const auto &next=g.asset->frames[sample.second];
     if (!texture.width && !next.width) return;
     const auto &p=state.raycast.player;
+    const float angleCos=std::cos(p.angle), angleSin=std::sin(p.angle);
     const float dx=g.x-p.x, dy=g.y-p.y;
-    const float depth=dx*std::cos(p.angle)+dy*std::sin(p.angle);
+    const float depth=dx*angleCos+dy*angleSin;
     if (depth<=0.1f) return;
-    const float side=-dx*std::sin(p.angle)+dy*std::cos(p.angle);
+    const float side=-dx*angleSin+dy*angleCos;
     const float tangent=std::tan(p.fov*0.5f*config.value("raycastFovMul",1.0f));
     const float focalX=width*0.5f/tangent, focalY=height*0.5f/tangent;
-    const float spriteHeight=focalY*config.value("raycastScale",3.0f)*1.4f/depth;
+    const float visualScale=config.value("raycastScale",3.0f);
+    const float spriteHeight=focalY*visualScale*1.4f/depth;
     const float spriteWidth=spriteHeight;
     const float left=width*0.5f+side*focalX/depth-spriteWidth*0.5f;
-    const float bottom=height*0.5f+focalY*config.value("raycastScale",3.0f)/depth;
+    const float bottom=height*0.5f+focalY*visualScale/depth;
     const float top=bottom-spriteHeight*(248.0f/256.0f);
     const float alpha=ghostArrival(g.elapsed,g.asset->firstVisible)*ghostVisibility(std::hypot(dx,dy));
     const int x0=(std::max)(0,int(std::floor(left))), x1=(std::min)(width,int(std::ceil(left+spriteWidth)));
     const int y0=(std::max)(0,int(std::floor(top))), y1=(std::min)(height,int(std::ceil(top+spriteHeight)));
+    if (x0 >= x1 || y0 >= y1 || alpha <= 0.0f) return;
+
+    struct ColumnRay
+    {
+        float directionX = 0.0f, directionY = 0.0f, length = 1.0f;
+        uint64_t generation = 0;
+    };
+    static std::vector<ColumnRay> columnRays;
+    static int cachedWidth = 0;
+    static float cachedTangent = 0.0f, cachedAngle = 0.0f;
+    static uint64_t rayGeneration = 1;
+    if (cachedWidth != width || cachedTangent != tangent || cachedAngle != p.angle)
+    {
+        columnRays.resize(static_cast<size_t>(width));
+        cachedWidth = width;
+        cachedTangent = tangent;
+        cachedAngle = p.angle;
+        ++rayGeneration;
+    }
+    struct SpriteRow { size_t source, destination; };
+    static std::vector<SpriteRow> rows;
+    rows.resize(static_cast<size_t>(y1 - y0));
+    for (int y=y0; y<y1; ++y)
+    {
+        const int sy=std::clamp(int((y+0.5f-top)/spriteHeight*256),0,255);
+        rows[static_cast<size_t>(y-y0)]={size_t(sy)*256*4, size_t(y)*pitch};
+    }
+    const float firstWeight=1.0f-sample.weight;
     for (int x=x0; x<x1; ++x)
     {
-        const float camera=(2.0f*(x+0.5f)/width-1.0f)*tangent;
-        const float angle=p.angle+std::atan(camera);
-        const auto wall=castRay(*state.raycast.map,p.x,p.y,std::cos(angle),std::sin(angle));
-        if (wall.hitWall && wall.distance/std::sqrt(1.0f+camera*camera)<depth) continue;
-        const int sx=std::clamp(int((x+0.5f-left)/spriteWidth*256),0,255);
-        for (int y=y0; y<y1; ++y)
+        auto &ray=columnRays[static_cast<size_t>(x)];
+        if (ray.generation != rayGeneration)
         {
-            const int sy=std::clamp(int((y+0.5f-top)/spriteHeight*256),0,255);
-            const size_t pixel=(size_t(sy)*256+sx)*4;
+            const float camera=(2.0f*(x+0.5f)/width-1.0f)*tangent;
+            const float angle=p.angle+std::atan(camera);
+            ray.directionX=std::cos(angle);
+            ray.directionY=std::sin(angle);
+            ray.length=std::sqrt(1.0f+camera*camera);
+            ray.generation=rayGeneration;
+        }
+        // Cast against the live map each frame; only projection math is cached.
+        const auto wall=castRay(*state.raycast.map,p.x,p.y,ray.directionX,ray.directionY);
+        if (wall.hitWall && wall.distance/ray.length<depth) continue;
+        const int sx=std::clamp(int((x+0.5f-left)/spriteWidth*256),0,255);
+        for (const auto &row : rows)
+        {
+            const size_t pixel=row.source+size_t(sx)*4;
             float coverage=0, color[3]={};
             const auto blend=[&](const GhostTexture &frame, float weight)
             {
@@ -322,8 +364,8 @@ void compositeRaycastIntro(uint8_t *bgra, int pitch, int width, int height)
                 coverage+=a;
                 for (int c=0; c<3; ++c) color[c]+=src[c]*a;
             };
-            blend(texture,1.0f-sample.weight); blend(next,sample.weight);
-            auto *dst=bgra+size_t(y)*pitch+x*4;
+            blend(texture,firstWeight); blend(next,sample.weight);
+            auto *dst=bgra+row.destination+x*4;
             for (int c=0; c<3; ++c)
                 dst[2-c]=uint8_t(std::clamp(dst[2-c]*(1.0f-alpha*coverage)+color[c]*alpha,0.0f,255.0f));
         }
@@ -470,10 +512,8 @@ void copyGrvBackgroundRectangleToForeground(const GrvCopyRectCommand &rectangle)
 
 std::vector<uint8_t> loadSphinxFont()
 {
-	std::ifstream file(assetPath("SPHINX.FNT"), std::ios::binary);
-	if (!file)
-		return {};
-	return {std::istreambuf_iterator<char>(file), {}};
+	try { return readBinaryFile(assetPath("SPHINX.FNT")); }
+	catch (const std::exception &) { return {}; }
 }
 
 void printGrvString(const GrvPrintCommand &command)
@@ -536,18 +576,75 @@ std::span<const uint8_t> applyGrvPresentationLevel(
 	if (grvPresentationLevel == 0xff || pixels.empty())
 		return pixels;
 	grvFadedPresentationFrame.resize(pixels.size());
-	for (size_t index = 0; index < pixels.size(); ++index)
+	static std::array<uint8_t, 256> gain{};
+	static unsigned cachedLevel = 256;
+	if (cachedLevel != grvPresentationLevel)
 	{
-		grvFadedPresentationFrame[index] = static_cast<uint8_t>(
-			(static_cast<unsigned>(pixels[index]) * grvPresentationLevel + 127u) /
-			255u);
+		for (unsigned value = 0; value < gain.size(); ++value)
+			gain[value] = static_cast<uint8_t>((value * grvPresentationLevel + 127u) / 255u);
+		cachedLevel = grvPresentationLevel;
 	}
+	for (size_t index = 0; index < pixels.size(); ++index)
+		grvFadedPresentationFrame[index] = gain[pixels[index]];
 	return grvFadedPresentationFrame;
 }
 } // namespace
 
+IndexedPresentation indexedPresentationPixels(const VDXFile *vdx, size_t frameIndex)
+{
+    if (!grvPaletteFadeIndices.empty())
+        return {grvPaletteFadeIndices, grvPaletteFadePalette, grvFadeSource, grvFadeFrame, grvFadeFirstRow};
+    if (!grvPaletteFadeFrame.empty()) return {};
+    IndexedPresentation result;
+    if (grvHoldBlackFrame && !grvVideoPlayback)
+    {
+        static const std::vector<uint8_t> black(kCanvasWidth * kVideoHeight, 0);
+        result.indices = black;
+        return result;
+    }
+    if (!vdx || vdx->frameData.empty()) return {};
+    frameIndex = (std::min)(frameIndex, vdx->frameData.size() - 1);
+    if (state.grvForegroundActive && !grvVideoPlayback && vdx == state.currentVDX.get() &&
+        state.grvForegroundIndices.size() == kCanvasWidth * kCanvasHeight)
+    {
+        result.indices = std::span<const uint8_t>{state.grvForegroundIndices}.subspan(
+            kVideoTop * kCanvasWidth, kCanvasWidth * kVideoHeight);
+        result.palette = state.grvPalette;
+    }
+    else
+    {
+        if (frameIndex >= vdx->frameIndices.size() || !vdx->frameIndices[frameIndex]) return {};
+        result.indices = *vdx->frameIndices[frameIndex];
+        result.source = vdx->width == static_cast<int>(kCanvasWidth) &&
+            (vdx->height == static_cast<int>(kVideoHeight) || vdx->height == static_cast<int>(kCanvasHeight))
+            ? vdx : nullptr;
+        result.frame = frameIndex;
+        if (result.indices.size() == kCanvasWidth * kCanvasHeight)
+        {
+            result.firstRow = kVideoTop;
+            result.indices = result.indices.subspan(kVideoTop * kCanvasWidth, kCanvasWidth * kVideoHeight);
+        }
+        else if (result.indices.size() != kCanvasWidth * kVideoHeight) return {};
+        result.palette = vdxFramePalette(*vdx, frameIndex);
+    }
+    if (grvPresentationLevel != 0xff)
+        for (auto &color : result.palette)
+        {
+            color.r = static_cast<uint8_t>((unsigned(color.r) * grvPresentationLevel + 127u) / 255u);
+            color.g = static_cast<uint8_t>((unsigned(color.g) * grvPresentationLevel + 127u) / 255u);
+            color.b = static_cast<uint8_t>((unsigned(color.b) * grvPresentationLevel + 127u) / 255u);
+        }
+    return result;
+}
+
 std::span<const uint8_t> presentationPixels(const VDXFile *vdx, size_t frameIndex)
 {
+    if (!grvPaletteFadeIndices.empty())
+    {
+        grvFadedPresentationFrame.resize(grvPaletteFadeIndices.size() * 3);
+        materializeIndexedFrame(grvPaletteFadeIndices, grvPaletteFadePalette, grvFadedPresentationFrame);
+        return grvFadedPresentationFrame;
+    }
 	if (!grvPaletteFadeFrame.empty())
 		return grvPaletteFadeFrame;
 	if (grvHoldBlackFrame && !grvVideoPlayback)
@@ -559,7 +656,7 @@ std::span<const uint8_t> presentationPixels(const VDXFile *vdx, size_t frameInde
 	if (!vdx || vdx->frameData.empty())
 		return {};
 	frameIndex = (std::min)(frameIndex, vdx->frameData.size() - 1);
-	const auto &source = *vdx->frameData[frameIndex];
+	const auto source = vdxFramePixels(*vdx, frameIndex);
 	if (state.grvForegroundActive && vdx == state.currentVDX.get() &&
 		state.grvForegroundIndices.size() == kCanvasWidth * kCanvasHeight)
 	{
@@ -600,7 +697,9 @@ std::span<const uint8_t> presentationPixels(const VDXFile *vdx, size_t frameInde
 // Pump messages in short slices while holding the VDX frame and command order.
 static void runGrvPaletteFade(bool fadeIn)
 {
-	const auto pixels = presentationPixels(state.currentVDX.get(), state.currentFrameIndex);
+    const auto indexed = indexedPresentationPixels(state.currentVDX.get(), state.currentFrameIndex);
+    const auto pixels = indexed.indices.empty()
+        ? presentationPixels(state.currentVDX.get(), state.currentFrameIndex) : std::span<const uint8_t>{};
 	const std::vector<uint8_t> source(pixels.begin(), pixels.end());
 	struct FadeScope
 	{
@@ -608,10 +707,16 @@ static void runGrvPaletteFade(bool fadeIn)
 		~FadeScope()
 		{
 			grvPaletteFadeFrame.clear();
+            grvPaletteFadeIndices.clear();
+            grvFadeSource = nullptr;
 			grvPaletteFadeActive = false;
 		}
 	} fadeScope;
 	grvPaletteFadeFrame.resize(source.size());
+    grvPaletteFadeIndices.assign(indexed.indices.begin(), indexed.indices.end());
+    grvFadeSource = indexed.source;
+    grvFadeFrame = indexed.frame;
+    grvFadeFirstRow = indexed.firstRow;
 	const auto started = std::chrono::steady_clock::now();
 	unsigned previousTick = grvPaletteFadeTicks + 1;
 	while (!g_quitRequested)
@@ -622,7 +727,19 @@ static void runGrvPaletteFade(bool fadeIn)
 			elapsed / grvPaletteFadeTickMs, static_cast<decltype(elapsed)>(grvPaletteFadeTicks)));
 		if (tick != previousTick)
 		{
-			scaleGrvPaletteFade(source, grvPaletteFadeFrame, fadeIn, tick);
+            if (!grvPaletteFadeIndices.empty())
+            {
+                const auto gains = grvPaletteFadeGains(fadeIn, tick);
+                for (size_t i = 0; i < grvPaletteFadePalette.size(); ++i)
+                {
+                    const auto color = indexed.palette[i];
+                    grvPaletteFadePalette[i] = {
+                        static_cast<uint8_t>(color.r * gains[0] / 256u),
+                        static_cast<uint8_t>(color.g * gains[1] / 256u),
+                        static_cast<uint8_t>(color.b * gains[2] / 256u)};
+                }
+            }
+            else scaleGrvPaletteFade(source, grvPaletteFadeFrame, fadeIn, tick);
 			state.frameTiming.dirtyFrame = true;
 			maybeRenderFrame(true);
 			previousTick = tick;
@@ -654,6 +771,7 @@ static void fadeOutGrvPaletteAndClear()
 
 struct GrvPreloadState
 {
+	bool streamVideos = true;
 	std::vector<uint8_t> backgroundFrame;
 	std::vector<uint8_t> backgroundIndices;
 	std::vector<uint8_t> foregroundBandIndices;
@@ -673,6 +791,7 @@ static GrvPreloadState captureGrvPreloadState()
 		.paletteMergeOnce = pendingGrvPaletteMerge,
 		.previousForegroundStill = previousGrvVideoWasForegroundStill,
 		.foregroundActive = state.grvForegroundActive};
+	result.streamVideos = config.value("streamingVideo", true);
 	if (state.grvForegroundIndices.size() == kCanvasWidth * kCanvasHeight)
 	{
 		const auto first = state.grvForegroundIndices.begin() +
@@ -688,15 +807,19 @@ static GrvPreloadState captureGrvPreloadState()
 static size_t decodedVideoBytes(const VDXFile &video)
 {
 	size_t bytes = video.audioData.size();
-	std::unordered_set<const std::vector<uint8_t> *> counted;
-	for (const auto &frame : video.frameData)
-		if (frame && counted.insert(frame.get()).second)
-			bytes += frame->size();
-	counted.clear();
-	for (const auto &indices : video.frameIndices)
-		if (indices && counted.insert(indices.get()).second)
-			bytes += indices->size();
-	bytes += video.framePalettes.size() * sizeof(video.framePalettes.front());
+	auto countBuffers = [&](const auto &frames) {
+		const std::vector<uint8_t> *previous = nullptr;
+		for (const auto &frame : frames)
+		{
+			if (frame && frame.get() != previous)
+				bytes += frame->size();
+			previous = frame.get();
+		}
+	};
+	countBuffers(video.frameData);
+	countBuffers(video.frameIndices);
+	bytes += (video.framePalettes.size() + video.paletteTable.size()) * sizeof(std::array<RGBColor, 256>);
+	bytes += video.framePaletteIds.size() * sizeof(uint32_t);
 	return bytes;
 }
 
@@ -707,6 +830,27 @@ static PreparedGrvVideos preloadGrvTransition(
 	const auto started = std::chrono::steady_clock::now();
 	PreparedGrvVideos prepared;
 	prepared.reserve(transition.videos.size());
+	if (decodeState.streamVideos)
+	{
+		// Prefetch mapped compressed sources only. Each movie captures the actual
+		// ordered VM presentation state immediately before its worker starts.
+		for (const auto &video : transition.videos)
+		{
+			PreparedGrvVideo item;
+			if (grvRuntime)
+			{
+				if (const auto resource = grvRuntime->resolve(video.ref))
+				{
+					auto file = loadSingleVDX(std::string(resource->archive), resource->stem());
+					if (file) item.file = std::make_unique<VDXFile>(std::move(*file));
+					else item.error = file.error();
+				}
+				else item.error = "Unresolved GRV resource";
+			}
+			prepared.push_back(std::move(item));
+		}
+		return prepared;
+	}
 	bool contextReliable = true;
 	size_t decodedBytes = 0;
 
@@ -740,7 +884,9 @@ static PreparedGrvVideos preloadGrvTransition(
 								.foregroundIndices = decodeState.foregroundBandIndices,
 								.palette = decodeState.palette,
 								.mergePaletteOnce = decodeState.paletteMergeOnce};
-							parseVDXChunks(*loaded, context, effectiveFlags);
+							loaded->preferIndexed = true;
+							loaded->preferIndexed = true;
+			parseVDXChunks(*loaded, context, effectiveFlags);
 							loaded->parsed = true;
 							loaded->rateOverride = value.rateOverride;
 							if (loaded->paletteMergeConsumed)
@@ -759,17 +905,15 @@ static PreparedGrvVideos preloadGrvTransition(
 								const size_t persistentFrame =
 									(effectiveFlags & (1u << 8)) != 0
 										? 0 : loaded->frameData.size() - 1;
-								decodeState.backgroundFrame =
-									*loaded->frameData[persistentFrame];
+								const auto persistentPixels = vdxFramePixels(*loaded, persistentFrame);
+								decodeState.backgroundFrame.assign(persistentPixels.begin(), persistentPixels.end());
+								loaded->materializedFrame = {};
 								if (persistentFrame < loaded->frameIndices.size())
 									decodeState.backgroundIndices =
 										*loaded->frameIndices[persistentFrame];
 								else
 									decodeState.backgroundIndices.clear();
-								decodeState.palette =
-									persistentFrame < loaded->framePalettes.size()
-										? loaded->framePalettes[persistentFrame]
-										: loaded->palette;
+								decodeState.palette = vdxFramePalette(*loaded, persistentFrame);
 								// VIDEOREF updates the native background/display surface,
 								// but it does not replace the persistent foreground matte.
 								// GRATE.GRV installs mgpuzbkd there once, then every
@@ -923,6 +1067,7 @@ static std::unique_ptr<VDXFile> loadTransientVDX(const std::string &name)
 		throw std::runtime_error(result.error());
 
 	auto vdx = std::make_unique<VDXFile>(std::move(*result));
+	vdx->preferIndexed = true;
 	parseVDXChunks(*vdx);
 	vdx->parsed = true;
 	return vdx;
@@ -949,6 +1094,12 @@ static void setupView(const std::string &view_name, bool is_static, auto now)
 	state.previous_view = state.current_view;
 	state.grvForegroundActive = false;
 	state.frameTiming.dirtyFrame = true;
+    if (state.animation_queue_index + 1 < state.animation_sequence.size() && config.value("navigationPrefetch", true))
+    {
+        const auto [room, nextView, nextStatic, action] =
+            parseToken(state.animation_sequence[state.animation_queue_index + 1]);
+        if (!nextView.empty()) prefetchVDX(room.empty() ? state.current_room : room, nextView);
+    }
 }
 
 /*
@@ -977,9 +1128,21 @@ void viewHandler()
 	// Transient animation  // COMPLETED: Full transients handling (load/unload symmetric to main)
 	if (!state.transient_animation_name.empty() && state.transient_animation.isPlaying)
 	{
-		state.transientVDX = loadTransientVDX(state.transient_animation_name);
-		if (!state.transient_animation.totalFrames)
+		if (!state.transientVDX || state.transientVDX->filename != state.transient_animation_name)
+		{
+			state.transientVDX = loadTransientVDX(state.transient_animation_name);
+			state.transient_frame_index = 0;
 			state.transient_animation.totalFrames = state.transientVDX->frameData.size();
+			state.frameTiming.dirtyFrame = true;
+		}
+		if (state.transient_animation.totalFrames == 0)
+		{
+			state.transient_animation.isPlaying = false;
+			state.transientVDX.reset();
+			state.transient_animation_name.clear();
+			state.frameTiming.dirtyFrame = true;
+			return;
+		}
 
 		if (now - state.transient_animation.lastFrameTime >= state.transient_animation.getFrameDuration(state.frameTiming.currentFPS))
 		{
@@ -1154,7 +1317,7 @@ Parameters:
 		  If false, waits for the appropriate frame duration.
 ===============================================================================
 */
-void maybeRenderFrame(bool force)
+void maybeRenderFrame(bool force, bool eventIdle)
 {
 	using namespace std::chrono;
 
@@ -1163,7 +1326,6 @@ void maybeRenderFrame(bool force)
 	if (g_quitRequested)
 		return;
 
-	const auto frameDuration = state.animation.getFrameDuration(state.frameTiming.currentFPS);
 	const auto minDuration = microseconds(
 		static_cast<long long>(1000000.0 / (std::max)(1, getDisplayRefreshRate())));
 	const auto now = steady_clock::now();
@@ -1195,18 +1357,26 @@ void maybeRenderFrame(bool force)
 		waitUntil(minDuration);
 		return;
 	}
-	// Outside of video playback, cap idle wait to the display refresh interval
-	// so interactive input (cursor/click feedback) isn't tied to a slow video FPS.
-	const auto idleDuration = (state.animation.isPlaying || state.transient_animation.isPlaying)
-		? frameDuration
-		: minDuration;
-	if (!force && elapsed < idleDuration && !state.frameTiming.dirtyFrame)
+	if (!force && !state.frameTiming.dirtyFrame && !state.raycast.enabled)
 	{
-		waitUntil(idleDuration);
+#ifdef _WIN32
+		const bool awaitingBackground = !pendingGrvBackgroundSong.empty() &&
+			(activeGrvBackgroundSong != pendingGrvBackgroundSong || !state.music_playing);
+		const bool needsClock = state.animation.isPlaying || state.transient_animation.isPlaying ||
+			state.pcm_playing || grvPaletteFadeActive || awaitingBackground;
+        const DWORD timeout = eventIdle && !needsClock ? INFINITE
+            : static_cast<DWORD>((std::max)(1LL, duration_cast<milliseconds>(minDuration).count()));
+		MsgWaitForMultipleObjects(0, nullptr, FALSE, timeout, QS_ALLINPUT);
+#else
+		std::this_thread::sleep_for(minDuration);
+#endif
 		return;
 	}
 
 	const auto renderStart = steady_clock::now();
+	// Clear before rendering so a failed upload or rebuilt swapchain can request
+	// another attempt even when the scene itself remains static.
+	state.frameTiming.dirtyFrame = false;
 	renderFrame();
 	const auto renderEnd = steady_clock::now();
 	if (state.frameTiming.fpsWindowStart.time_since_epoch().count() == 0)
@@ -1224,7 +1394,6 @@ void maybeRenderFrame(bool force)
 		state.frameTiming.fpsWindowStart = renderEnd;
 	}
 	state.frameTiming.lastRenderTime = renderStart;
-	state.frameTiming.dirtyFrame = false;
 }
 
 /*
@@ -1245,7 +1414,7 @@ static void playIntroVideos()
 	{
 		try
 		{
-			std::vector<uint8_t> buffer((std::istreambuf_iterator<char>(file)), {});
+			auto buffer = readBinaryFile(vielogo);
 			VDXFile vdx = parseVDXFile(vielogo.string(), std::move(buffer));
 			parseVDXChunks(vdx);
 			vdxPlay(vielogo.string(), &vdx);
@@ -1377,7 +1546,7 @@ static bool playGrvVideo(
 	if (prepared && prepared->file)
 	{
 		loaded = std::move(prepared->file);
-		consoleLogf("ENGINE", "using predecoded GRV video {} / {}",
+		consoleLogf("ENGINE", "using prepared GRV source {} / {}",
 			resource->archive, resource->name());
 	}
 	else
@@ -1423,8 +1592,18 @@ static bool playGrvVideo(
 				.foregroundIndices = foregroundBand,
 				.palette = state.grvPalette,
 				.mergePaletteOnce = pendingGrvPaletteMerge};
-			parseVDXChunks(*loaded, context, effectiveFlags);
-			loaded->parsed = true;
+			loaded->preferIndexed = true;
+			if ((effectiveFlags & (1u << 1)) == 0 && config.value("streamingVideo", true))
+			{
+				loaded->playbackFlags = effectiveFlags;
+				loaded->streamContext = captureVDXDecodeContext(context);
+				loaded->streamOnPlay = true;
+			}
+			else
+			{
+				parseVDXChunks(*loaded, context, effectiveFlags);
+				loaded->parsed = true;
+			}
 		}
 		if (loaded->paletteMergeConsumed)
 			pendingGrvPaletteMerge = false;
@@ -1495,26 +1674,40 @@ static bool playGrvVideo(
 				startPreparedMusicAtFrameZero);
 		}
 		grvVideoPlayback = false;
+		if (loaded->paletteMergeConsumed) pendingGrvPaletteMerge = false;
 
 		if (!loaded->frameData.empty())
 		{
 			const size_t persistentFrame =
 				(effectiveFlags & (1u << 8)) != 0
 					? 0 : loaded->frameData.size() - 1;
-			state.grvBackgroundFrame = *loaded->frameData[persistentFrame];
+			const auto persistentPixels = vdxFramePixels(*loaded, persistentFrame);
+			state.grvBackgroundFrame.assign(persistentPixels.begin(), persistentPixels.end());
 			if (persistentFrame < loaded->frameIndices.size())
 				state.grvBackgroundIndices = *loaded->frameIndices[persistentFrame];
 			else
 				state.grvBackgroundIndices.clear();
-			state.grvPalette = persistentFrame < loaded->framePalettes.size()
-				? loaded->framePalettes[persistentFrame] : loaded->palette;
-			state.currentVDX =
-				std::make_unique<VDXFile>(std::move(*loaded));
+			state.grvPalette = vdxFramePalette(*loaded, persistentFrame);
+			// Only the persistent plate survives VIDEOREF. Release movie frames,
+			// compressed source and audio instead of parking the whole clip here.
+			auto plate = std::make_unique<VDXFile>();
+			plate->filename = loaded->filename;
+			plate->width = loaded->width;
+			plate->height = loaded->height;
+			plate->frameRate = loaded->frameRate;
+			plate->palette = state.grvPalette;
+			plate->parsed = true;
+			plate->preferIndexed = loaded->preferIndexed;
+			plate->frameData.push_back(loaded->frameData[persistentFrame]);
+			if (persistentFrame < loaded->frameIndices.size())
+				plate->frameIndices.push_back(loaded->frameIndices[persistentFrame]);
+			plate->framePalettes.push_back(state.grvPalette);
+			state.currentVDX = std::move(plate);
 			state.current_room = std::string(resource->archive);
 			state.previous_room = state.current_room;
 			state.current_view = resource->stem() + ";static";
 			state.previous_view = state.current_view;
-			state.currentFrameIndex = persistentFrame;
+			state.currentFrameIndex = 0;
 			state.animation.isPlaying = false;
 			state.animation.totalFrames = state.currentVDX->frameData.size();
 			state.animation_sequence.clear();
@@ -2282,6 +2475,10 @@ Description:
 */
 void init()
 {
+    struct PrefetchScope
+    {
+        ~PrefetchScope() { shutdownVDXPrefetch(); }
+    } prefetchScope;
 	consoleLog("ENGINE", "engine initialization begin");
 #ifdef _WIN32
 	timeBeginPeriod(1);
@@ -2337,7 +2534,7 @@ void init()
 				break; // Window is gone — do not render after WM_QUIT
 			syncSceneMusicMix();
 			viewHandler();
-			maybeRenderFrame();
+            maybeRenderFrame(false, true);
 		}
 	}
 
@@ -2353,7 +2550,8 @@ void init()
 	// PCM
 	audioShutdown();
 
-	// Resources
+    // Resources
+    shutdownVDXPrefetch();
 	if (state.currentVDX)
 	{
 		unloadVDX(state.currentVDX->filename);

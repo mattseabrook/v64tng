@@ -210,6 +210,18 @@ private:
 	[[nodiscard]] std::string unimplementedOpcode(
 		uint8_t raw, uint16_t pc) const;
 
+	using ResourceTable = std::array<std::vector<std::array<char, 13>>, 64>;
+	std::shared_ptr<const ResourceTable> resources_;
+	// Every opcode advances the generation (the native timer is also a write).
+	// This coarser invalidation covers all variable and script mutation sites.
+	uint64_t inputGeneration_ = 0;
+	mutable uint64_t cachedInputGeneration_ = ~uint64_t{0};
+	mutable std::vector<size_t> cachedInputInstructions_;
+	mutable std::optional<size_t> cachedInputError_;
+	mutable uint64_t cachedTopBarGeneration_ = ~uint64_t{0};
+	mutable std::optional<uint16_t> cachedTopBarTarget_;
+	void cacheInputInstructions() const;
+
 	std::shared_ptr<const uint8_t> owner_;
 	std::span<const uint8_t> bytes_;
 	std::filesystem::path scriptPath_;

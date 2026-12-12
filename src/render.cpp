@@ -5,6 +5,7 @@
 #include <numeric>
 
 #include "render.h"
+#include "vdx.h"
 #include "game.h"
 
 /*
@@ -211,15 +212,15 @@ Parameters:
     - forceFull: Boolean indicating if a full update is required.
 ===============================================================================
 */
-std::span<const size_t> getChangedRowsAndUpdatePrevious(std::span<const uint8_t> rgbData, std::vector<uint8_t> &previousFrameData, int width, int height, bool forceFull)
+std::span<const size_t> getChangedRowsAndUpdatePrevious(std::span<const uint8_t> rgbData, std::vector<uint8_t> &previousFrameData, int width, int height, bool forceFull, size_t pixelStride)
 {
     // Persistent across calls (cleared, not reallocated) so the steady-state
     // frame loop does zero heap allocations here after warm-up. Caller must
     // consume the returned span before the next call on this thread.
     static thread_local std::vector<size_t> changed;
     changed.clear();
-    const size_t rowSize = static_cast<size_t>(width) * 3;
-    const size_t expectedSize = static_cast<size_t>(width) * height * 3;
+    const size_t rowSize = static_cast<size_t>(width) * pixelStride;
+    const size_t expectedSize = rowSize * height;
 
     // Ensure previous buffer matches the expected full frame size
     if (previousFrameData.size() != expectedSize)
@@ -254,4 +255,67 @@ std::span<const size_t> getChangedRowsAndUpdatePrevious(std::span<const uint8_t>
         }
     }
     return changed;
+}
+
+// Decoder row history is authoritative only for indexed, immutable frame data.
+// Unknown sources (text surfaces, tools) keep the comparison-based fallback.
+std::span<const size_t> updateIndexedRows(std::span<const uint8_t> pixels,
+    std::vector<uint8_t> &previous, int width, int height, bool forceFull,
+    const VDXFile *source, size_t frame, size_t firstRow, VideoUploadState &state)
+{
+    const bool historyKnown = source && (source->streamingUpdates ||
+        source->frameDirtyRows.size() == source->frameIndices.size());
+    if (!historyKnown)
+    {
+        state.valid = false;
+        return getChangedRowsAndUpdatePrevious(pixels, previous, width, height, forceFull, 1);
+    }
+    const size_t expected = static_cast<size_t>(width) * height;
+    forceFull |= !state.valid || state.source != source || state.identity != source->surfaceIdentity ||
+        state.firstRow != firstRow || previous.size() != expected;
+    static thread_local std::vector<size_t> rows;
+    static thread_local std::vector<uint8_t> flags;
+    rows.clear();
+    flags.assign(static_cast<size_t>(height), 0);
+    const auto mark = [&](const std::vector<size_t> &dirty) {
+        for (size_t row : dirty)
+            if (row >= firstRow && row - firstRow < static_cast<size_t>(height))
+                flags[row - firstRow] = 1;
+    };
+    if (!forceFull && source->streamingUpdates)
+    {
+        if (source->contentVersion < state.version ||
+            source->contentVersion - state.version > VDXFile::dirtyHistoryDepth)
+            forceFull = true;
+        else
+            for (uint64_t version = state.version + 1; version <= source->contentVersion; ++version)
+            {
+                const size_t slot = version % VDXFile::dirtyHistoryDepth;
+                if (source->dirtyHistoryVersions[slot] != version) { forceFull = true; break; }
+                mark(source->dirtyRowHistory[slot]);
+            }
+    }
+    else if (!forceFull)
+    {
+        if (frame < state.frame || frame >= source->frameDirtyRows.size()) forceFull = true;
+        else
+            for (size_t i = state.frame + 1; i <= frame; ++i) mark(source->frameDirtyRows[i]);
+    }
+    if (forceFull)
+    {
+        rows.resize(static_cast<size_t>(height));
+        std::iota(rows.begin(), rows.end(), 0);
+        previous.resize(expected);
+    }
+    else
+        for (size_t row = 0; row < flags.size(); ++row) if (flags[row]) rows.push_back(row);
+    for (const size_t row : rows)
+    {
+        const size_t offset = row * static_cast<size_t>(width);
+        if (offset + static_cast<size_t>(width) <= pixels.size())
+            std::memcpy(previous.data() + offset, pixels.data() + offset, static_cast<size_t>(width));
+        else std::memset(previous.data() + offset, 0, static_cast<size_t>(width));
+    }
+    state = {source, source->surfaceIdentity, source->contentVersion, frame, firstRow, true};
+    return rows;
 }

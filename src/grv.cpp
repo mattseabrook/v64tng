@@ -1,6 +1,7 @@
 #include "grv.h"
 
 #include "rl.h"
+#include "binary_file.h"
 
 #include <algorithm>
 #include <array>
@@ -169,9 +170,7 @@ GrvProgram decodeGrv(const std::filesystem::path& path, const GrvResourceNames& 
     GrvProgram program;
     program.sourcePath = path;
     program.hotspotConvention = convention;
-    std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("Cannot open " + path.string());
-    program.bytes.assign(std::istreambuf_iterator<char>(file), {});
+    program.bytes = readBinaryFile(path, 0x10000);
 
     if (program.bytes.size() > 0x10000)
         throw std::runtime_error("GRV exceeds the 16-bit script address space");

@@ -33,6 +33,7 @@ HCURSOR currentCursor = nullptr;
 bool g_userIsResizing = false;
 static bool g_rawMouseInput = false;
 static bool g_rendererInitialized = false;
+static bool g_refreshRateDirty = true;
 static int g_startupFullscreenDisplay = 0;
 static bool g_suppressConsoleToggleChar = false;
 enum PresentationPauseReason : unsigned
@@ -330,7 +331,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	case WM_COMMAND:
 		return HandleMenuCommand(hwnd, wParam);
 	case WM_MOVE:
+		g_refreshRateDirty = true;
 		return HandleMove(hwnd);
+	case WM_DISPLAYCHANGE:
+		g_refreshRateDirty = true;
+		state.frameTiming.dirtyFrame = true;
+		return 0;
 	case WM_SIZING:
 		HandleSizing(wParam, lParam);
 		return TRUE;
@@ -772,15 +778,14 @@ int getDisplayRefreshRate()
 {
 	if (!g_hwnd)
 		return 60;
+	static int cachedRefreshRate = 60;
+	if (!g_refreshRateDirty)
+		return cachedRefreshRate;
+	g_refreshRateDirty = false;
 	const HMONITOR monitor =
 		MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST);
 	if (!monitor)
 		return 60;
-
-	static HMONITOR cachedMonitor = nullptr;
-	static int cachedRefreshRate = 60;
-	if (monitor == cachedMonitor)
-		return cachedRefreshRate;
 
 	MONITORINFOEXA monitorInfo{};
 	monitorInfo.cbSize = sizeof(monitorInfo);
@@ -792,13 +797,11 @@ int getDisplayRefreshRate()
 				monitorInfo.szDevice, ENUM_CURRENT_SETTINGS, &mode) &&
 			mode.dmDisplayFrequency > 1)
 		{
-			cachedMonitor = monitor;
 			cachedRefreshRate =
 				static_cast<int>(mode.dmDisplayFrequency);
 			return cachedRefreshRate;
 		}
 	}
-	cachedMonitor = monitor;
 	cachedRefreshRate = 60;
 	return cachedRefreshRate;
 }
