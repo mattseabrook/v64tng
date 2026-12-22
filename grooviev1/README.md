@@ -256,6 +256,7 @@ Bare subcommands are retained. They also accept the same four-name pattern:
 | `xi` | `extract-indexed` |
 | `ei` | `encode-indexed` |
 | `ap` | `archive-pack` |
+| `x` | `xmi` |
 | `al` | `archive-list` |
 | `au` | `archive-unpack` |
 | `fl` | `fnt-list` |
@@ -318,11 +319,11 @@ or
 grooviev1.exe --output out.vdx --input-dir frames [options]
 ```
 
-The Summer Camp menu fills the 640×320 scene with a center crop and uses one palette throughout.
+For example, a 16:9 menu can use 640×360 with one palette throughout:
 
 ```bash
-grooviev1/build/grooviev1-native encode --input-dir mods/summercamp \
-    --output mods/summercamp/menu.vdx --fill 640x320 --stable-palette --compress --fps 15
+grooviev1/build/grooviev1-native encode --input-dir mods/summercamp/assets/menu \
+    --output menu.vdx --fit 640x360 --stable-palette --compress --fps 15
 ```
 
 Options:
@@ -382,6 +383,24 @@ or
 ```bash
 grooviev1.exe archive-pack --rl ROOM.RL --gjd ROOM.GJD A.VDX B.VDX C.VDX
 ```
+
+### XMI sequences
+
+Run from the directory containing `XMI.RL` and `XMI.GJD`. Use the song
+basename without its extension. The toolkit shares the engine's XMI2MID header.
+
+```sh
+grooviev1 xmi gu15 list
+grooviev1 -x gu15 extract 0
+grooviev1 --xmi gu15 play 0
+grooviev1 xmi gu15 all
+```
+
+The default action exports sequence zero. A single export writes `SONG.mid`.
+`all` writes `SONG_00.mid`, `SONG_01.mid` and so on. Existing MIDI files
+with those names are overwritten. Only `play` requires TiMidity++ configured
+with instruments and available as `timidity` on PATH. It uses a temporary
+directory in the working directory and leaves the game's synth settings alone.
 
 ### List RL/GJD
 

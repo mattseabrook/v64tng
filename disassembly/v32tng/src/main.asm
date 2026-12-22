@@ -92,23 +92,23 @@ bits 32
 %include "src/functions/audio/open_miles_wave_output.asm"
 %include "src/functions/audio/shutdown_miles_audio_system.asm"
 %include "src/functions/audio/end_active_sample_and_midi.asm"
-%include "src/functions/unknown/00407670_func_00407670.asm"
-%include "src/functions/unknown/0040768c_func_0040768c.asm"
-%include "src/functions/unknown/00407748_func_00407748.asm"
+%include "src/functions/platform/ddraw_wait_for_vertical_blank.asm"
+%include "src/functions/platform/ddraw_draw_formatted_text.asm"
+%include "src/functions/platform/ddraw_release_objects.asm"
 %include "src/functions/platform/install_display_backend_callbacks.asm"
-%include "src/functions/unknown/00407842_func_00407842.asm"
-%include "src/functions/unknown/004078b3_func_004078b3.asm"
-%include "src/functions/unknown/00407931_func_00407931.asm"
-%include "src/functions/unknown/00407a76_func_00407a76.asm"
-%include "src/functions/unknown/00407ae7_func_00407ae7.asm"
-%include "src/functions/unknown/00407b0d_func_00407b0d.asm"
-%include "src/functions/unknown/00407b5e_func_00407b5e.asm"
-%include "src/functions/unknown/00407bc2_func_00407bc2.asm"
-%include "src/functions/unknown/00407c29_func_00407c29.asm"
-%include "src/functions/unknown/00407f2d_func_00407f2d.asm"
-%include "src/functions/unknown/0040800d_func_0040800d.asm"
-%include "src/functions/unknown/00408050_func_00408050.asm"
-%include "src/functions/unknown/004080ad_func_004080ad.asm"
+%include "src/functions/platform/ddraw_apply_bounds_and_palette.asm"
+%include "src/functions/platform/ddraw_initialize_indexed_display.asm"
+%include "src/functions/platform/ddraw_blit_dirty_rectangle.asm"
+%include "src/functions/platform/ddraw_flip_with_restore.asm"
+%include "src/functions/platform/ddraw_unlock_surface.asm"
+%include "src/functions/platform/ddraw_lock_surface.asm"
+%include "src/functions/runtime/fatal_debug_assertion.asm"
+%include "src/functions/runtime/fatal_debug_assertion_with_message.asm"
+%include "src/functions/platform/ddraw_create_display_resources.asm"
+%include "src/functions/platform/ddraw_upload_rgb_palette.asm"
+%include "src/functions/platform/ddraw_fill_surface_black.asm"
+%include "src/functions/platform/install_gdi_display_callbacks.asm"
+%include "src/functions/platform/initialize_gdi_window_and_dib.asm"
 %include "src/functions/platform/clear_gdi_indexed_framebuffer.asm"
 %include "src/functions/platform/destroy_gdi_framebuffer_resources.asm"
 %include "src/functions/platform/blit_gdi_dirty_rectangle.asm"
@@ -125,7 +125,7 @@ bits 32
 %include "src/functions/runtime/v32_window_procedure.asm"
 %include "src/functions/platform/poll_mouse_position_and_button_edges.asm"
 %include "src/functions/platform/clear_mouse_release_edges.asm"
-%include "src/functions/unknown/00409512_func_00409512.asm"
+%include "src/functions/runtime/probe_write_access_or_launch_setup.asm"
 %include "src/functions/runtime/enforce_single_instance.asm"
 %include "src/functions/platform/is_legacy_windows_platform.asm"
 %include "src/functions/runtime/fatal_media_error.asm"
@@ -173,16 +173,16 @@ bits 32
 %include "src/functions/runtime/crt_allocate_with_new_handler.asm"
 %include "src/functions/runtime/crt_allocate_heap_block.asm"
 %include "src/functions/runtime/compare_strings_bounded.asm"
-%include "src/functions/unknown/0040ced0_func_0040ced0.asm"
-%include "src/functions/unknown/0040cf10_func_0040cf10.asm"
-%include "src/functions/unknown/0040cf80_func_0040cf80.asm"
-%include "src/functions/unknown/0040cfc0_func_0040cfc0.asm"
-%include "src/functions/unknown/0040d110_func_0040d110.asm"
-%include "src/functions/unknown/0040d150_func_0040d150.asm"
-%include "src/functions/unknown/0040d170_func_0040d170.asm"
-%include "src/functions/unknown/0040d1b0_func_0040d1b0.asm"
-%include "src/functions/unknown/0040d2f0_func_0040d2f0.asm"
-%include "src/functions/unknown/0040d3c0_func_0040d3c0.asm"
+%include "src/functions/runtime/crt_fclose.asm"
+%include "src/functions/runtime/crt_fclose_unlocked.asm"
+%include "src/functions/runtime/crt_fwrite.asm"
+%include "src/functions/runtime/crt_fwrite_unlocked.asm"
+%include "src/functions/runtime/crt_fsopen.asm"
+%include "src/functions/runtime/crt_fopen.asm"
+%include "src/functions/runtime/crt_fread.asm"
+%include "src/functions/runtime/crt_fread_unlocked.asm"
+%include "src/functions/runtime/crt_stricmp.asm"
+%include "src/functions/runtime/crt_file_length.asm"
 %include "src/functions/runtime/fill_memory_bytes.asm"
 %include "src/functions/runtime/string_length.asm"
 %include "src/functions/runtime/crt_vsprintf.asm"
@@ -190,24 +190,24 @@ bits 32
 %include "src/functions/runtime/crt_exit.asm"
 %include "src/functions/runtime/crt_quick_exit.asm"
 %include "src/functions/runtime/crt_exit_common.asm"
-%include "src/functions/unknown/0040d710_func_0040d710.asm"
-%include "src/functions/unknown/0040d720_func_0040d720.asm"
+%include "src/functions/runtime/crt_lock_exit.asm"
+%include "src/functions/runtime/crt_unlock_exit.asm"
 %include "src/functions/runtime/crt_call_function_pointer_range.asm"
-%include "src/functions/unknown/0040d750_func_0040d750.asm"
-%include "src/functions/unknown/0040d780_func_0040d780.asm"
-%include "src/functions/unknown/0040d790_func_0040d790.asm"
-%include "src/functions/unknown/0040d7b0_func_0040d7b0.asm"
-%include "src/functions/unknown/0040d7c0_func_0040d7c0.asm"
+%include "src/functions/runtime/crt_unlink.asm"
+%include "src/functions/runtime/crt_remove.asm"
+%include "src/functions/runtime/crt_spawnl.asm"
+%include "src/functions/runtime/crt_strcpy.asm"
+%include "src/functions/runtime/crt_strcat.asm"
 %include "src/functions/runtime/strcmp_runtime.asm"
 %include "src/functions/runtime/crt_set_file_creation_mask.asm"
-%include "src/functions/unknown/0040d950_func_0040d950.asm"
+%include "src/functions/runtime/crt_chdir.asm"
 %include "src/functions/runtime/crt_strrchr.asm"
-%include "src/functions/unknown/0040da18_func_0040da18.asm"
-%include "src/functions/unknown/0040da5a_func_0040da5a.asm"
-%include "src/functions/unknown/0040daee_func_0040daee.asm"
-%include "src/functions/unknown/0040dbcd_func_0040dbcd.asm"
+%include "src/functions/runtime/crt_global_unwind.asm"
+%include "src/functions/runtime/crt_local_unwind.asm"
+%include "src/functions/runtime/crt_record_unwind_context.asm"
+%include "src/functions/runtime/crt_resume_local_unwind.asm"
 %include "src/functions/runtime/pe_entry.asm"
-%include "src/functions/unknown/0040dda0_func_0040dda0.asm"
+%include "src/functions/runtime/crt_fatal_runtime_error.asm"
 %include "src/functions/runtime/crt_initialize_heap.asm"
 %include "src/functions/runtime/crt_initialize_builtin_locks.asm"
 %include "src/functions/runtime/crt_lock_index.asm"
@@ -216,132 +216,132 @@ bits 32
 %include "src/functions/runtime/crt_lock_file_stream_by_index.asm"
 %include "src/functions/runtime/crt_unlock_file_stream.asm"
 %include "src/functions/runtime/crt_unlock_file_stream_by_index.asm"
-%include "src/functions/unknown/0040e0d0_func_0040e0d0.asm"
-%include "src/functions/unknown/0040e240_func_0040e240.asm"
-%include "src/functions/unknown/0040e2a0_func_0040e2a0.asm"
-%include "src/functions/unknown/0040e370_func_0040e370.asm"
-%include "src/functions/unknown/0040e3d0_func_0040e3d0.asm"
-%include "src/functions/unknown/0040e430_func_0040e430.asm"
-%include "src/functions/unknown/0040e670_func_0040e670.asm"
-%include "src/functions/unknown/0040e7f0_func_0040e7f0.asm"
-%include "src/functions/unknown/0040ea90_func_0040ea90.asm"
-%include "src/functions/unknown/0040ebc0_func_0040ebc0.asm"
-%include "src/functions/unknown/0040f550_func_0040f550.asm"
-%include "src/functions/unknown/0040f5a0_func_0040f5a0.asm"
-%include "src/functions/unknown/0040f5e0_func_0040f5e0.asm"
+%include "src/functions/runtime/crt_create_small_block_region.asm"
+%include "src/functions/runtime/crt_release_small_block_region.asm"
+%include "src/functions/runtime/crt_decommit_free_heap_pages.asm"
+%include "src/functions/runtime/crt_find_small_block.asm"
+%include "src/functions/runtime/crt_free_small_block.asm"
+%include "src/functions/runtime/crt_allocate_small_block.asm"
+%include "src/functions/runtime/crt_allocate_from_heap_page.asm"
+%include "src/functions/runtime/crt_resize_small_block_in_place.asm"
+%include "src/functions/runtime/crt_flush_and_put_byte.asm"
+%include "src/functions/runtime/crt_format_stream_output.asm"
+%include "src/functions/runtime/crt_emit_formatted_byte.asm"
+%include "src/functions/runtime/crt_emit_format_padding.asm"
+%include "src/functions/runtime/crt_emit_format_bytes.asm"
 %include "src/functions/runtime/crt_read_vararg_dword.asm"
 %include "src/functions/runtime/crt_read_vararg_qword.asm"
 %include "src/functions/runtime/crt_read_vararg_word.asm"
-%include "src/functions/unknown/0040f6c0_func_0040f6c0.asm"
-%include "src/functions/unknown/0040f6e0_func_0040f6e0.asm"
-%include "src/functions/unknown/0040f750_func_0040f750.asm"
-%include "src/functions/unknown/0040f7e0_func_0040f7e0.asm"
-%include "src/functions/unknown/0040f8a0_func_0040f8a0.asm"
-%include "src/functions/unknown/0040f9e0_func_0040f9e0.asm"
-%include "src/functions/unknown/0040fa60_func_0040fa60.asm"
-%include "src/functions/unknown/0040fc70_func_0040fc70.asm"
-%include "src/functions/unknown/0040fe40_func_0040fe40.asm"
-%include "src/functions/unknown/0040ff20_func_0040ff20.asm"
-%include "src/functions/unknown/00410010_func_00410010.asm"
-%include "src/functions/unknown/00410090_func_00410090.asm"
-%include "src/functions/unknown/00410c90_func_00410c90.asm"
-%include "src/functions/unknown/00410d90_func_00410d90.asm"
-%include "src/functions/unknown/00410e10_func_00410e10.asm"
-%include "src/functions/unknown/00410e20_func_00410e20.asm"
-%include "src/functions/unknown/00410e30_func_00410e30.asm"
-%include "src/functions/unknown/00410fa0_func_00410fa0.asm"
-%include "src/functions/unknown/00411050_func_00411050.asm"
-%include "src/functions/unknown/004110f0_func_004110f0.asm"
-%include "src/functions/unknown/004111f0_func_004111f0.asm"
+%include "src/functions/runtime/crt_invoke_new_handler.asm"
+%include "src/functions/runtime/crt_close_descriptor.asm"
+%include "src/functions/runtime/crt_close_descriptor_unlocked.asm"
+%include "src/functions/runtime/crt_free_stream_buffer.asm"
+%include "src/functions/runtime/crt_flush_stream_buffer.asm"
+%include "src/functions/runtime/crt_write_descriptor.asm"
+%include "src/functions/runtime/crt_write_descriptor_unlocked.asm"
+%include "src/functions/runtime/crt_open_stream_with_mode.asm"
+%include "src/functions/runtime/crt_acquire_free_stream.asm"
+%include "src/functions/runtime/crt_refill_and_get_byte.asm"
+%include "src/functions/runtime/crt_read_descriptor.asm"
+%include "src/functions/runtime/crt_read_descriptor_unlocked.asm"
+%include "src/functions/runtime/crt_tolower.asm"
+%include "src/functions/runtime/crt_map_os_error.asm"
+%include "src/functions/runtime/crt_errno_address.asm"
+%include "src/functions/runtime/crt_doserrno_address.asm"
+%include "src/functions/runtime/crt_allocate_descriptor.asm"
+%include "src/functions/runtime/crt_set_os_handle.asm"
+%include "src/functions/runtime/crt_clear_os_handle.asm"
+%include "src/functions/runtime/crt_get_os_handle.asm"
+%include "src/functions/runtime/crt_lock_file_descriptor.asm"
 %include "src/functions/runtime/crt_unlock_file_descriptor.asm"
-%include "src/functions/unknown/00411290_func_00411290.asm"
-%include "src/functions/unknown/00411310_func_00411310.asm"
-%include "src/functions/unknown/00411390_func_00411390.asm"
-%include "src/functions/unknown/00411600_func_00411600.asm"
-%include "src/functions/unknown/00411800_func_00411800.asm"
-%include "src/functions/unknown/00411870_func_00411870.asm"
-%include "src/functions/unknown/00411c50_func_00411c50.asm"
-%include "src/functions/unknown/00411cc0_func_00411cc0.asm"
-%include "src/functions/unknown/00411d00_func_00411d00.asm"
-%include "src/functions/unknown/00411df0_func_00411df0.asm"
-%include "src/functions/unknown/00411e90_func_00411e90.asm"
-%include "src/functions/unknown/004122a0_func_004122a0.asm"
-%include "src/functions/unknown/00412400_func_00412400.asm"
-%include "src/functions/unknown/00412620_func_00412620.asm"
-%include "src/functions/unknown/00412670_func_00412670.asm"
-%include "src/functions/unknown/004126d0_func_004126d0.asm"
-%include "src/functions/unknown/00412710_func_00412710.asm"
-%include "src/functions/unknown/00412720_func_00412720.asm"
-%include "src/functions/unknown/004127b0_func_004127b0.asm"
-%include "src/functions/unknown/004127d0_func_004127d0.asm"
-%include "src/functions/unknown/00412910_func_00412910.asm"
-%include "src/functions/unknown/00412950_func_00412950.asm"
-%include "src/functions/unknown/00412c40_func_00412c40.asm"
-%include "src/functions/unknown/00412ca0_func_00412ca0.asm"
-%include "src/functions/unknown/00412cd0_func_00412cd0.asm"
-%include "src/functions/unknown/00412d40_func_00412d40.asm"
-%include "src/functions/unknown/00412dc0_func_00412dc0.asm"
-%include "src/functions/unknown/00412e30_func_00412e30.asm"
-%include "src/functions/unknown/00412f70_func_00412f70.asm"
-%include "src/functions/unknown/004133c0_func_004133c0.asm"
-%include "src/functions/unknown/00413740_func_00413740.asm"
-%include "src/functions/unknown/00413980_func_00413980.asm"
-%include "src/functions/unknown/00413c80_func_00413c80.asm"
-%include "src/functions/unknown/00413db0_func_00413db0.asm"
-%include "src/functions/unknown/00413f00_func_00413f00.asm"
-%include "src/functions/unknown/00413f40_func_00413f40.asm"
-%include "src/functions/unknown/00414280_func_00414280.asm"
-%include "src/functions/unknown/00414380_func_00414380.asm"
-%include "src/functions/unknown/004143c0_func_004143c0.asm"
-%include "src/functions/unknown/00414900_func_00414900.asm"
-%include "src/functions/unknown/00414b10_func_00414b10.asm"
-%include "src/functions/unknown/00414b50_func_00414b50.asm"
-%include "src/functions/unknown/00414d70_func_00414d70.asm"
-%include "src/functions/unknown/00414da0_func_00414da0.asm"
-%include "src/functions/unknown/00414e40_func_00414e40.asm"
-%include "src/functions/unknown/00414e90_func_00414e90.asm"
-%include "src/functions/unknown/00414f60_func_00414f60.asm"
-%include "src/functions/unknown/00414ff0_func_00414ff0.asm"
-%include "src/functions/unknown/00415280_func_00415280.asm"
+%include "src/functions/runtime/crt_seek_descriptor.asm"
+%include "src/functions/runtime/crt_seek_descriptor_unlocked.asm"
+%include "src/functions/runtime/crt_initialize_descriptors.asm"
+%include "src/functions/runtime/crt_spawnve.asm"
+%include "src/functions/runtime/crt_prepare_process_launch.asm"
+%include "src/functions/runtime/crt_multibyte_toupper.asm"
+%include "src/functions/runtime/crt_is_multibyte_lead_byte.asm"
+%include "src/functions/runtime/crt_test_multibyte_flags.asm"
+%include "src/functions/runtime/crt_initialize_environment_vector.asm"
+%include "src/functions/runtime/crt_initialize_arguments.asm"
+%include "src/functions/runtime/crt_parse_command_line.asm"
+%include "src/functions/runtime/crt_get_environment_block.asm"
+%include "src/functions/runtime/crt_set_multibyte_code_page.asm"
+%include "src/functions/runtime/crt_resolve_code_page.asm"
+%include "src/functions/runtime/crt_code_page_to_locale.asm"
+%include "src/functions/runtime/crt_reset_multibyte_tables.asm"
+%include "src/functions/runtime/crt_initialize_multibyte_code_page.asm"
+%include "src/functions/runtime/crt_initialize_thread_storage.asm"
+%include "src/functions/runtime/crt_initialize_thread_defaults.asm"
+%include "src/functions/runtime/crt_get_thread_data.asm"
+%include "src/functions/runtime/crt_emit_runtime_error_banner.asm"
+%include "src/functions/runtime/crt_report_runtime_error.asm"
+%include "src/functions/runtime/crt_allocate_stream_buffer.asm"
+%include "src/functions/runtime/crt_isatty.asm"
+%include "src/functions/runtime/crt_wctomb.asm"
+%include "src/functions/runtime/crt_wctomb_unlocked.asm"
+%include "src/functions/runtime/crt_unsigned_divide_64.asm"
+%include "src/functions/runtime/crt_unsigned_remainder_64.asm"
+%include "src/functions/runtime/crt_open_shared_descriptor.asm"
+%include "src/functions/runtime/crt_load_time_locale.asm"
+%include "src/functions/runtime/crt_free_time_locale_strings.asm"
+%include "src/functions/runtime/crt_build_time_format.asm"
+%include "src/functions/runtime/crt_decode_grouping_digits.asm"
+%include "src/functions/runtime/crt_load_monetary_locale.asm"
+%include "src/functions/runtime/crt_decode_monetary_grouping.asm"
+%include "src/functions/runtime/crt_free_monetary_strings.asm"
+%include "src/functions/runtime/crt_strncpy.asm"
+%include "src/functions/runtime/crt_strspn.asm"
+%include "src/functions/runtime/crt_strpbrk.asm"
+%include "src/functions/runtime/crt_map_wide_string.asm"
+%include "src/functions/runtime/crt_bounded_wide_length.asm"
+%include "src/functions/runtime/crt_map_ansi_string.asm"
+%include "src/functions/runtime/crt_bounded_mapping_length.asm"
+%include "src/functions/runtime/crt_isctype.asm"
+%include "src/functions/runtime/crt_access.asm"
+%include "src/functions/runtime/crt_multibyte_strchr.asm"
+%include "src/functions/runtime/crt_multibyte_strrchr.asm"
+%include "src/functions/runtime/crt_spawn_process.asm"
+%include "src/functions/runtime/crt_build_process_strings.asm"
 %include "src/functions/runtime/wide_string_length.asm"
-%include "src/functions/unknown/00415550_func_00415550.asm"
-%include "src/functions/unknown/00415600_func_00415600.asm"
-%include "src/functions/unknown/00415730_func_00415730.asm"
-%include "src/functions/unknown/004157b0_func_004157b0.asm"
-%include "src/functions/unknown/00415fc0_func_00415fc0.asm"
-%include "src/functions/unknown/00416560_func_00416560.asm"
-%include "src/functions/unknown/00416590_func_00416590.asm"
-%include "src/functions/unknown/00416630_func_00416630.asm"
-%include "src/functions/unknown/004166a0_func_004166a0.asm"
-%include "src/functions/unknown/004169f0_func_004169f0.asm"
-%include "src/functions/unknown/00416bb0_func_00416bb0.asm"
-%include "src/functions/unknown/00416d40_func_00416d40.asm"
-%include "src/functions/unknown/00417090_func_00417090.asm"
-%include "src/functions/unknown/004171c0_func_004171c0.asm"
-%include "src/functions/unknown/00417320_func_00417320.asm"
-%include "src/functions/unknown/00417520_func_00417520.asm"
-%include "src/functions/unknown/004176b0_func_004176b0.asm"
-%include "src/functions/unknown/004177e0_func_004177e0.asm"
-%include "src/functions/unknown/00417850_func_00417850.asm"
-%include "src/functions/unknown/00417880_func_00417880.asm"
-%include "src/functions/unknown/004178e0_func_004178e0.asm"
-%include "src/functions/unknown/00418000_func_00418000.asm"
-%include "src/functions/unknown/00418340_func_00418340.asm"
-%include "src/functions/unknown/004183d0_func_004183d0.asm"
-%include "src/functions/unknown/00418450_func_00418450.asm"
-%include "src/functions/unknown/00418520_func_00418520.asm"
-%include "src/functions/unknown/004185a0_func_004185a0.asm"
-%include "src/functions/unknown/00418790_func_00418790.asm"
-%include "src/functions/unknown/00418800_func_00418800.asm"
-%include "src/functions/unknown/00418890_func_00418890.asm"
-%include "src/functions/unknown/004188d0_func_004188d0.asm"
-%include "src/functions/unknown/00418ba0_func_00418ba0.asm"
-%include "src/functions/unknown/00418e70_func_00418e70.asm"
-%include "src/functions/unknown/00418ea0_func_00418ea0.asm"
-%include "src/functions/unknown/004190b0_func_004190b0.asm"
-%include "src/functions/unknown/00419130_func_00419130.asm"
-%include "src/functions/unknown/004191a0_func_004191a0.asm"
-%include "src/functions/unknown/00419350_func_00419350.asm"
+%include "src/functions/runtime/crt_calloc.asm"
+%include "src/functions/runtime/crt_show_runtime_message_box.asm"
+%include "src/functions/runtime/crt_report_runtime_error_two.asm"
+%include "src/functions/runtime/crt_resize_file_unlocked.asm"
+%include "src/functions/runtime/crt_expand_time_directive.asm"
+%include "src/functions/runtime/crt_append_time_string.asm"
+%include "src/functions/runtime/crt_append_time_number.asm"
+%include "src/functions/runtime/crt_append_decimal_digits.asm"
+%include "src/functions/runtime/crt_expand_locale_time_pattern.asm"
+%include "src/functions/runtime/crt_query_locale_field.asm"
+%include "src/functions/runtime/crt_classify_wide_string.asm"
+%include "src/functions/runtime/crt_classify_ansi_string.asm"
+%include "src/functions/runtime/crt_get_wide_locale_info.asm"
+%include "src/functions/runtime/crt_get_ansi_locale_info.asm"
+%include "src/functions/runtime/crt_parse_wide_integer.asm"
+%include "src/functions/runtime/crt_atoi.asm"
+%include "src/functions/runtime/crt_strchr.asm"
+%include "src/functions/runtime/crt_set_descriptor_mode.asm"
+%include "src/functions/runtime/crt_probe_and_allocate_stack.asm"
+%include "src/functions/runtime/crt_initialize_timezone_once.asm"
+%include "src/functions/runtime/crt_load_timezone.asm"
+%include "src/functions/runtime/crt_copy_memory_bytes.asm"
+%include "src/functions/runtime/crt_towupper.asm"
+%include "src/functions/runtime/crt_towupper_unlocked.asm"
+%include "src/functions/runtime/crt_iswctype.asm"
+%include "src/functions/runtime/crt_wcstombs.asm"
+%include "src/functions/runtime/crt_wcstombs_unlocked.asm"
+%include "src/functions/runtime/crt_bounded_wide_conversion_count.asm"
+%include "src/functions/runtime/crt_getenv_unlocked.asm"
+%include "src/functions/runtime/crt_compare_environment_names.asm"
+%include "src/functions/runtime/crt_convert_wide_environment.asm"
+%include "src/functions/runtime/crt_compare_ansi_strings.asm"
+%include "src/functions/runtime/crt_bounded_comparison_length.asm"
+%include "src/functions/runtime/crt_update_environment_entry.asm"
+%include "src/functions/runtime/crt_find_environment_index.asm"
+%include "src/functions/runtime/crt_duplicate_string_vector.asm"
+%include "src/functions/runtime/crt_realloc.asm"
+%include "src/functions/runtime/crt_strdup.asm"
 %include "src/functions/runtime/rtl_unwind_import_thunk.asm"
 
 ; Data Segments
@@ -1168,19 +1168,19 @@ emit_file_data_0006_006a6d
 %if ($ - $$) != 0x006A70
     %error "layout drift at raw 006A70"
 %endif
-emit_func_00407670_part_00
+emit_ddraw_wait_for_vertical_blank_part_00
 
 ; raw 006A8C..006B48 (function)
 %if ($ - $$) != 0x006A8C
     %error "layout drift at raw 006A8C"
 %endif
-emit_func_0040768c_part_00
+emit_ddraw_draw_formatted_text_part_00
 
 ; raw 006B48..006BE5 (function)
 %if ($ - $$) != 0x006B48
     %error "layout drift at raw 006B48"
 %endif
-emit_func_00407748_part_00
+emit_ddraw_release_objects_part_00
 
 ; raw 006BE5..006C42 (function)
 %if ($ - $$) != 0x006BE5
@@ -1192,67 +1192,67 @@ emit_install_display_backend_callbacks_part_00
 %if ($ - $$) != 0x006C42
     %error "layout drift at raw 006C42"
 %endif
-emit_func_00407842_part_00
+emit_ddraw_apply_bounds_and_palette_part_00
 
 ; raw 006CB3..006D31 (function)
 %if ($ - $$) != 0x006CB3
     %error "layout drift at raw 006CB3"
 %endif
-emit_func_004078b3_part_00
+emit_ddraw_initialize_indexed_display_part_00
 
 ; raw 006D31..006E76 (function)
 %if ($ - $$) != 0x006D31
     %error "layout drift at raw 006D31"
 %endif
-emit_func_00407931_part_00
+emit_ddraw_blit_dirty_rectangle_part_00
 
 ; raw 006E76..006EE7 (function)
 %if ($ - $$) != 0x006E76
     %error "layout drift at raw 006E76"
 %endif
-emit_func_00407a76_part_00
+emit_ddraw_flip_with_restore_part_00
 
 ; raw 006EE7..006F0D (function)
 %if ($ - $$) != 0x006EE7
     %error "layout drift at raw 006EE7"
 %endif
-emit_func_00407ae7_part_00
+emit_ddraw_unlock_surface_part_00
 
 ; raw 006F0D..006F5E (function)
 %if ($ - $$) != 0x006F0D
     %error "layout drift at raw 006F0D"
 %endif
-emit_func_00407b0d_part_00
+emit_ddraw_lock_surface_part_00
 
 ; raw 006F5E..006FC2 (function)
 %if ($ - $$) != 0x006F5E
     %error "layout drift at raw 006F5E"
 %endif
-emit_func_00407b5e_part_00
+emit_fatal_debug_assertion_part_00
 
 ; raw 006FC2..007029 (function)
 %if ($ - $$) != 0x006FC2
     %error "layout drift at raw 006FC2"
 %endif
-emit_func_00407bc2_part_00
+emit_fatal_debug_assertion_with_message_part_00
 
 ; raw 007029..00732D (function)
 %if ($ - $$) != 0x007029
     %error "layout drift at raw 007029"
 %endif
-emit_func_00407c29_part_00
+emit_ddraw_create_display_resources_part_00
 
 ; raw 00732D..00740D (function)
 %if ($ - $$) != 0x00732D
     %error "layout drift at raw 00732D"
 %endif
-emit_func_00407f2d_part_00
+emit_ddraw_upload_rgb_palette_part_00
 
 ; raw 00740D..00744B (function)
 %if ($ - $$) != 0x00740D
     %error "layout drift at raw 00740D"
 %endif
-emit_func_0040800d_part_00
+emit_ddraw_fill_surface_black_part_00
 
 ; raw 00744B..007450 (explicit-data)
 %if ($ - $$) != 0x00744B
@@ -1264,13 +1264,13 @@ emit_file_data_0007_00744b
 %if ($ - $$) != 0x007450
     %error "layout drift at raw 007450"
 %endif
-emit_func_00408050_part_00
+emit_install_gdi_display_callbacks_part_00
 
 ; raw 0074AD..007BFB (function)
 %if ($ - $$) != 0x0074AD
     %error "layout drift at raw 0074AD"
 %endif
-emit_func_004080ad_part_00
+emit_initialize_gdi_window_and_dib_part_00
 
 ; raw 007BFB..007C1E (function)
 %if ($ - $$) != 0x007BFB
@@ -1396,7 +1396,7 @@ emit_clear_mouse_release_edges_part_00
 %if ($ - $$) != 0x008912
     %error "layout drift at raw 008912"
 %endif
-emit_func_00409512_part_00
+emit_probe_write_access_or_launch_setup_part_00
 
 ; raw 0089D7..008A5B (function)
 %if ($ - $$) != 0x0089D7
@@ -1672,7 +1672,7 @@ emit_file_data_0018_00ba10
 %if ($ - $$) != 0x00BAA5
     %error "layout drift at raw 00BAA5"
 %endif
-emit_func_0040c6a5_part_00
+emit_finalize_vdx_stream_playback_part_00
 
 ; raw 00BB74..00BB80 (explicit-data)
 %if ($ - $$) != 0x00BB74
@@ -2044,7 +2044,7 @@ emit_file_data_0048_00c2c8
 %if ($ - $$) != 0x00C2D0
     %error "layout drift at raw 00C2D0"
 %endif
-emit_func_0040ced0_part_00
+emit_crt_fclose_part_00
 
 ; raw 00C30D..00C310 (explicit-data)
 %if ($ - $$) != 0x00C30D
@@ -2056,7 +2056,7 @@ emit_file_data_0049_00c30d
 %if ($ - $$) != 0x00C310
     %error "layout drift at raw 00C310"
 %endif
-emit_func_0040cf10_part_00
+emit_crt_fclose_unlocked_part_00
 
 ; raw 00C375..00C380 (explicit-data)
 %if ($ - $$) != 0x00C375
@@ -2068,7 +2068,7 @@ emit_file_data_0050_00c375
 %if ($ - $$) != 0x00C380
     %error "layout drift at raw 00C380"
 %endif
-emit_func_0040cf80_part_00
+emit_crt_fwrite_part_00
 
 ; raw 00C3B7..00C3C0 (explicit-data)
 %if ($ - $$) != 0x00C3B7
@@ -2080,7 +2080,7 @@ emit_file_data_0051_00c3b7
 %if ($ - $$) != 0x00C3C0
     %error "layout drift at raw 00C3C0"
 %endif
-emit_func_0040cfc0_part_00
+emit_crt_fwrite_unlocked_part_00
 
 ; raw 00C506..00C510 (explicit-data)
 %if ($ - $$) != 0x00C506
@@ -2092,7 +2092,7 @@ emit_file_data_0052_00c506
 %if ($ - $$) != 0x00C510
     %error "layout drift at raw 00C510"
 %endif
-emit_func_0040d110_part_00
+emit_crt_fsopen_part_00
 
 ; raw 00C547..00C550 (explicit-data)
 %if ($ - $$) != 0x00C547
@@ -2104,7 +2104,7 @@ emit_file_data_0053_00c547
 %if ($ - $$) != 0x00C550
     %error "layout drift at raw 00C550"
 %endif
-emit_func_0040d150_part_00
+emit_crt_fopen_part_00
 
 ; raw 00C565..00C570 (explicit-data)
 %if ($ - $$) != 0x00C565
@@ -2116,7 +2116,7 @@ emit_file_data_0054_00c565
 %if ($ - $$) != 0x00C570
     %error "layout drift at raw 00C570"
 %endif
-emit_func_0040d170_part_00
+emit_crt_fread_part_00
 
 ; raw 00C5A7..00C5B0 (explicit-data)
 %if ($ - $$) != 0x00C5A7
@@ -2128,7 +2128,7 @@ emit_file_data_0055_00c5a7
 %if ($ - $$) != 0x00C5B0
     %error "layout drift at raw 00C5B0"
 %endif
-emit_func_0040d1b0_part_00
+emit_crt_fread_unlocked_part_00
 
 ; raw 00C6EC..00C6F0 (explicit-data)
 %if ($ - $$) != 0x00C6EC
@@ -2140,13 +2140,13 @@ emit_file_data_0056_00c6ec
 %if ($ - $$) != 0x00C6F0
     %error "layout drift at raw 00C6F0"
 %endif
-emit_func_0040d2f0_part_00
+emit_crt_stricmp_part_00
 
 ; raw 00C7C0..00C864 (function)
 %if ($ - $$) != 0x00C7C0
     %error "layout drift at raw 00C7C0"
 %endif
-emit_func_0040d3c0_part_00
+emit_crt_file_length_part_00
 
 ; raw 00C864..00C870 (explicit-data)
 %if ($ - $$) != 0x00C864
@@ -2236,7 +2236,7 @@ emit_file_data_0063_00cafe
 %if ($ - $$) != 0x00CB10
     %error "layout drift at raw 00CB10"
 %endif
-emit_func_0040d710_part_00
+emit_crt_lock_exit_part_00
 
 ; raw 00CB1B..00CB20 (explicit-data)
 %if ($ - $$) != 0x00CB1B
@@ -2248,7 +2248,7 @@ emit_file_data_0064_00cb1b
 %if ($ - $$) != 0x00CB20
     %error "layout drift at raw 00CB20"
 %endif
-emit_func_0040d720_part_00
+emit_crt_unlock_exit_part_00
 
 ; raw 00CB2B..00CB30 (explicit-data)
 %if ($ - $$) != 0x00CB2B
@@ -2266,7 +2266,7 @@ emit_crt_call_function_pointer_range_part_00
 %if ($ - $$) != 0x00CB50
     %error "layout drift at raw 00CB50"
 %endif
-emit_func_0040d750_part_00
+emit_crt_unlink_part_00
 
 ; raw 00CB7D..00CB80 (explicit-data)
 %if ($ - $$) != 0x00CB7D
@@ -2278,7 +2278,7 @@ emit_file_data_0066_00cb7d
 %if ($ - $$) != 0x00CB80
     %error "layout drift at raw 00CB80"
 %endif
-emit_func_0040d780_part_00
+emit_crt_remove_part_00
 
 ; raw 00CB8E..00CB90 (explicit-data)
 %if ($ - $$) != 0x00CB8E
@@ -2290,7 +2290,7 @@ emit_file_data_0067_00cb8e
 %if ($ - $$) != 0x00CB90
     %error "layout drift at raw 00CB90"
 %endif
-emit_func_0040d790_part_00
+emit_crt_spawnl_part_00
 
 ; raw 00CBAA..00CBB0 (explicit-data)
 %if ($ - $$) != 0x00CBAA
@@ -2302,7 +2302,7 @@ emit_file_data_0068_00cbaa
 %if ($ - $$) != 0x00CBB0
     %error "layout drift at raw 00CBB0"
 %endif
-emit_func_0040d7b0_part_00
+emit_crt_strcpy_part_00
 
 ; raw 00CBB7..00CBC0 (explicit-data)
 %if ($ - $$) != 0x00CBB7
@@ -2314,7 +2314,7 @@ emit_file_data_0069_00cbb7
 %if ($ - $$) != 0x00CBC0
     %error "layout drift at raw 00CBC0"
 %endif
-emit_func_0040d7c0_part_00
+emit_crt_strcat_part_00
 
 ; raw 00CCA0..00CCE3 (function)
 %if ($ - $$) != 0x00CCA0
@@ -2368,7 +2368,7 @@ emit_file_data_0073_00cd46
 %if ($ - $$) != 0x00CD50
     %error "layout drift at raw 00CD50"
 %endif
-emit_func_0040d950_part_00
+emit_crt_chdir_part_00
 
 ; raw 00CDE9..00CDF0 (explicit-data)
 %if ($ - $$) != 0x00CDE9
@@ -2392,7 +2392,7 @@ emit_file_data_0075_00ce17
 %if ($ - $$) != 0x00CE18
     %error "layout drift at raw 00CE18"
 %endif
-emit_func_0040da18_part_00
+emit_crt_global_unwind_part_00
 
 ; raw 00CE38..00CE5A (explicit-data)
 %if ($ - $$) != 0x00CE38
@@ -2404,7 +2404,7 @@ emit_file_data_0076_00ce38
 %if ($ - $$) != 0x00CE5A
     %error "layout drift at raw 00CE5A"
 %endif
-emit_func_0040da5a_part_00
+emit_crt_local_unwind_part_00
 
 ; raw 00CEC2..00CEEE (explicit-data)
 %if ($ - $$) != 0x00CEC2
@@ -2416,7 +2416,7 @@ emit_file_data_0077_00cec2
 %if ($ - $$) != 0x00CEEE
     %error "layout drift at raw 00CEEE"
 %endif
-emit_func_0040daee_part_00
+emit_crt_record_unwind_context_part_00
 
 ; raw 00CF06..00CFCD (explicit-data)
 %if ($ - $$) != 0x00CF06
@@ -2428,7 +2428,7 @@ emit_file_data_0078_00cf06
 %if ($ - $$) != 0x00CFCD
     %error "layout drift at raw 00CFCD"
 %endif
-emit_func_0040dbcd_part_00
+emit_crt_resume_local_unwind_part_00
 
 ; raw 00CFE8..00CFF0 (explicit-data)
 %if ($ - $$) != 0x00CFE8
@@ -2464,7 +2464,7 @@ emit_file_data_0081_00d198
 %if ($ - $$) != 0x00D1A0
     %error "layout drift at raw 00D1A0"
 %endif
-emit_func_0040dda0_part_00
+emit_crt_fatal_runtime_error_part_00
 
 ; raw 00D1C6..00D1D0 (explicit-data)
 %if ($ - $$) != 0x00D1C6
@@ -2572,7 +2572,7 @@ emit_file_data_0090_00d478
 %if ($ - $$) != 0x00D4D0
     %error "layout drift at raw 00D4D0"
 %endif
-emit_func_0040e0d0_part_00
+emit_crt_create_small_block_region_part_00
 
 ; raw 00D632..00D640 (explicit-data)
 %if ($ - $$) != 0x00D632
@@ -2584,7 +2584,7 @@ emit_file_data_0091_00d632
 %if ($ - $$) != 0x00D640
     %error "layout drift at raw 00D640"
 %endif
-emit_func_0040e240_part_00
+emit_crt_release_small_block_region_part_00
 
 ; raw 00D69B..00D6A0 (explicit-data)
 %if ($ - $$) != 0x00D69B
@@ -2596,7 +2596,7 @@ emit_file_data_0092_00d69b
 %if ($ - $$) != 0x00D6A0
     %error "layout drift at raw 00D6A0"
 %endif
-emit_func_0040e2a0_part_00
+emit_crt_decommit_free_heap_pages_part_00
 
 ; raw 00D76D..00D770 (explicit-data)
 %if ($ - $$) != 0x00D76D
@@ -2608,7 +2608,7 @@ emit_file_data_0093_00d76d
 %if ($ - $$) != 0x00D770
     %error "layout drift at raw 00D770"
 %endif
-emit_func_0040e370_part_00
+emit_crt_find_small_block_part_00
 
 ; raw 00D7C9..00D7D0 (explicit-data)
 %if ($ - $$) != 0x00D7C9
@@ -2620,7 +2620,7 @@ emit_file_data_0094_00d7c9
 %if ($ - $$) != 0x00D7D0
     %error "layout drift at raw 00D7D0"
 %endif
-emit_func_0040e3d0_part_00
+emit_crt_free_small_block_part_00
 
 ; raw 00D823..00D830 (explicit-data)
 %if ($ - $$) != 0x00D823
@@ -2632,7 +2632,7 @@ emit_file_data_0095_00d823
 %if ($ - $$) != 0x00D830
     %error "layout drift at raw 00D830"
 %endif
-emit_func_0040e430_part_00
+emit_crt_allocate_small_block_part_00
 
 ; raw 00DA63..00DA70 (explicit-data)
 %if ($ - $$) != 0x00DA63
@@ -2644,7 +2644,7 @@ emit_file_data_0096_00da63
 %if ($ - $$) != 0x00DA70
     %error "layout drift at raw 00DA70"
 %endif
-emit_func_0040e670_part_00
+emit_crt_allocate_from_heap_page_part_00
 
 ; raw 00DBE2..00DBF0 (explicit-data)
 %if ($ - $$) != 0x00DBE2
@@ -2656,7 +2656,7 @@ emit_file_data_0097_00dbe2
 %if ($ - $$) != 0x00DBF0
     %error "layout drift at raw 00DBF0"
 %endif
-emit_func_0040e7f0_part_00
+emit_crt_resize_small_block_in_place_part_00
 
 ; raw 00DCB4..00DE90 (explicit-data)
 %if ($ - $$) != 0x00DCB4
@@ -2668,13 +2668,13 @@ emit_file_data_0098_00dcb4
 %if ($ - $$) != 0x00DE90
     %error "layout drift at raw 00DE90"
 %endif
-emit_func_0040ea90_part_00
+emit_crt_flush_and_put_byte_part_00
 
 ; raw 00DFC0..00E83C (function)
 %if ($ - $$) != 0x00DFC0
     %error "layout drift at raw 00DFC0"
 %endif
-emit_func_0040ebc0_part_00
+emit_crt_format_stream_output_part_00
 
 ; raw 00E83C..00E950 (explicit-data)
 %if ($ - $$) != 0x00E83C
@@ -2686,7 +2686,7 @@ emit_file_data_0099_00e83c
 %if ($ - $$) != 0x00E950
     %error "layout drift at raw 00E950"
 %endif
-emit_func_0040f550_part_00
+emit_crt_emit_formatted_byte_part_00
 
 ; raw 00E992..00E9A0 (explicit-data)
 %if ($ - $$) != 0x00E992
@@ -2698,7 +2698,7 @@ emit_file_data_0100_00e992
 %if ($ - $$) != 0x00E9A0
     %error "layout drift at raw 00E9A0"
 %endif
-emit_func_0040f5a0_part_00
+emit_crt_emit_format_padding_part_00
 
 ; raw 00E9D9..00E9E0 (explicit-data)
 %if ($ - $$) != 0x00E9D9
@@ -2710,7 +2710,7 @@ emit_file_data_0101_00e9d9
 %if ($ - $$) != 0x00E9E0
     %error "layout drift at raw 00E9E0"
 %endif
-emit_func_0040f5e0_part_00
+emit_crt_emit_format_bytes_part_00
 
 ; raw 00EA1D..00EA20 (explicit-data)
 %if ($ - $$) != 0x00EA1D
@@ -2758,13 +2758,13 @@ emit_file_data_0105_00ea72
 %if ($ - $$) != 0x00EAC0
     %error "layout drift at raw 00EAC0"
 %endif
-emit_func_0040f6c0_part_00
+emit_crt_invoke_new_handler_part_00
 
 ; raw 00EAE0..00EB48 (function)
 %if ($ - $$) != 0x00EAE0
     %error "layout drift at raw 00EAE0"
 %endif
-emit_func_0040f6e0_part_00
+emit_crt_close_descriptor_part_00
 
 ; raw 00EB48..00EB50 (explicit-data)
 %if ($ - $$) != 0x00EB48
@@ -2776,13 +2776,13 @@ emit_file_data_0106_00eb48
 %if ($ - $$) != 0x00EB50
     %error "layout drift at raw 00EB50"
 %endif
-emit_func_0040f750_part_00
+emit_crt_close_descriptor_unlocked_part_00
 
 ; raw 00EBE0..00EC13 (function)
 %if ($ - $$) != 0x00EBE0
     %error "layout drift at raw 00EBE0"
 %endif
-emit_func_0040f7e0_part_00
+emit_crt_free_stream_buffer_part_00
 
 ; raw 00EC13..00ECA0 (explicit-data)
 %if ($ - $$) != 0x00EC13
@@ -2794,7 +2794,7 @@ emit_file_data_0107_00ec13
 %if ($ - $$) != 0x00ECA0
     %error "layout drift at raw 00ECA0"
 %endif
-emit_func_0040f8a0_part_00
+emit_crt_flush_stream_buffer_part_00
 
 ; raw 00ED0E..00EDE0 (explicit-data)
 %if ($ - $$) != 0x00ED0E
@@ -2806,7 +2806,7 @@ emit_file_data_0108_00ed0e
 %if ($ - $$) != 0x00EDE0
     %error "layout drift at raw 00EDE0"
 %endif
-emit_func_0040f9e0_part_00
+emit_crt_write_descriptor_part_00
 
 ; raw 00EE52..00EE60 (explicit-data)
 %if ($ - $$) != 0x00EE52
@@ -2818,7 +2818,7 @@ emit_file_data_0109_00ee52
 %if ($ - $$) != 0x00EE60
     %error "layout drift at raw 00EE60"
 %endif
-emit_func_0040fa60_part_00
+emit_crt_write_descriptor_unlocked_part_00
 
 ; raw 00F069..00F070 (explicit-data)
 %if ($ - $$) != 0x00F069
@@ -2830,7 +2830,7 @@ emit_file_data_0110_00f069
 %if ($ - $$) != 0x00F070
     %error "layout drift at raw 00F070"
 %endif
-emit_func_0040fc70_part_00
+emit_crt_open_stream_with_mode_part_00
 
 ; raw 00F1CB..00F240 (explicit-data)
 %if ($ - $$) != 0x00F1CB
@@ -2842,7 +2842,7 @@ emit_file_data_0111_00f1cb
 %if ($ - $$) != 0x00F240
     %error "layout drift at raw 00F240"
 %endif
-emit_func_0040fe40_part_00
+emit_crt_acquire_free_stream_part_00
 
 ; raw 00F319..00F320 (explicit-data)
 %if ($ - $$) != 0x00F319
@@ -2854,7 +2854,7 @@ emit_file_data_0112_00f319
 %if ($ - $$) != 0x00F320
     %error "layout drift at raw 00F320"
 %endif
-emit_func_0040ff20_part_00
+emit_crt_refill_and_get_byte_part_00
 
 ; raw 00F40F..00F410 (explicit-data)
 %if ($ - $$) != 0x00F40F
@@ -2866,7 +2866,7 @@ emit_file_data_0113_00f40f
 %if ($ - $$) != 0x00F410
     %error "layout drift at raw 00F410"
 %endif
-emit_func_00410010_part_00
+emit_crt_read_descriptor_part_00
 
 ; raw 00F482..00F490 (explicit-data)
 %if ($ - $$) != 0x00F482
@@ -2878,7 +2878,7 @@ emit_file_data_0114_00f482
 %if ($ - $$) != 0x00F490
     %error "layout drift at raw 00F490"
 %endif
-emit_func_00410090_part_00
+emit_crt_read_descriptor_unlocked_part_00
 
 ; raw 00F6B5..010090 (explicit-data)
 %if ($ - $$) != 0x00F6B5
@@ -2890,7 +2890,7 @@ emit_file_data_0115_00f6b5
 %if ($ - $$) != 0x010090
     %error "layout drift at raw 010090"
 %endif
-emit_func_00410c90_part_00
+emit_crt_tolower_part_00
 
 ; raw 01018C..010190 (explicit-data)
 %if ($ - $$) != 0x01018C
@@ -2902,7 +2902,7 @@ emit_file_data_0116_01018c
 %if ($ - $$) != 0x010190
     %error "layout drift at raw 010190"
 %endif
-emit_func_00410d90_part_00
+emit_crt_map_os_error_part_00
 
 ; raw 010203..010210 (explicit-data)
 %if ($ - $$) != 0x010203
@@ -2914,7 +2914,7 @@ emit_file_data_0117_010203
 %if ($ - $$) != 0x010210
     %error "layout drift at raw 010210"
 %endif
-emit_func_00410e10_part_00
+emit_crt_errno_address_part_00
 
 ; raw 010219..010220 (explicit-data)
 %if ($ - $$) != 0x010219
@@ -2926,7 +2926,7 @@ emit_file_data_0118_010219
 %if ($ - $$) != 0x010220
     %error "layout drift at raw 010220"
 %endif
-emit_func_00410e20_part_00
+emit_crt_doserrno_address_part_00
 
 ; raw 010229..010230 (explicit-data)
 %if ($ - $$) != 0x010229
@@ -2938,7 +2938,7 @@ emit_file_data_0119_010229
 %if ($ - $$) != 0x010230
     %error "layout drift at raw 010230"
 %endif
-emit_func_00410e30_part_00
+emit_crt_allocate_descriptor_part_00
 
 ; raw 010398..0103A0 (explicit-data)
 %if ($ - $$) != 0x010398
@@ -2950,7 +2950,7 @@ emit_file_data_0120_010398
 %if ($ - $$) != 0x0103A0
     %error "layout drift at raw 0103A0"
 %endif
-emit_func_00410fa0_part_00
+emit_crt_set_os_handle_part_00
 
 ; raw 010441..010450 (explicit-data)
 %if ($ - $$) != 0x010441
@@ -2962,7 +2962,7 @@ emit_file_data_0121_010441
 %if ($ - $$) != 0x010450
     %error "layout drift at raw 010450"
 %endif
-emit_func_00411050_part_00
+emit_crt_clear_os_handle_part_00
 
 ; raw 0104E3..0104F0 (explicit-data)
 %if ($ - $$) != 0x0104E3
@@ -2974,7 +2974,7 @@ emit_file_data_0122_0104e3
 %if ($ - $$) != 0x0104F0
     %error "layout drift at raw 0104F0"
 %endif
-emit_func_004110f0_part_00
+emit_crt_get_os_handle_part_00
 
 ; raw 010539..0105F0 (explicit-data)
 %if ($ - $$) != 0x010539
@@ -2986,7 +2986,7 @@ emit_file_data_0123_010539
 %if ($ - $$) != 0x0105F0
     %error "layout drift at raw 0105F0"
 %endif
-emit_func_004111f0_part_00
+emit_crt_lock_file_descriptor_part_00
 
 ; raw 010655..010660 (explicit-data)
 %if ($ - $$) != 0x010655
@@ -3010,7 +3010,7 @@ emit_file_data_0125_010682
 %if ($ - $$) != 0x010690
     %error "layout drift at raw 010690"
 %endif
-emit_func_00411290_part_00
+emit_crt_seek_descriptor_part_00
 
 ; raw 010702..010710 (explicit-data)
 %if ($ - $$) != 0x010702
@@ -3022,13 +3022,13 @@ emit_file_data_0126_010702
 %if ($ - $$) != 0x010710
     %error "layout drift at raw 010710"
 %endif
-emit_func_00411310_part_00
+emit_crt_seek_descriptor_unlocked_part_00
 
 ; raw 010790..01099C (function)
 %if ($ - $$) != 0x010790
     %error "layout drift at raw 010790"
 %endif
-emit_func_00411390_part_00
+emit_crt_initialize_descriptors_part_00
 
 ; raw 01099C..010A00 (explicit-data)
 %if ($ - $$) != 0x01099C
@@ -3040,7 +3040,7 @@ emit_file_data_0127_01099c
 %if ($ - $$) != 0x010A00
     %error "layout drift at raw 010A00"
 %endif
-emit_func_00411600_part_00
+emit_crt_spawnve_part_00
 
 ; raw 010BF5..010C00 (explicit-data)
 %if ($ - $$) != 0x010BF5
@@ -3052,7 +3052,7 @@ emit_file_data_0128_010bf5
 %if ($ - $$) != 0x010C00
     %error "layout drift at raw 010C00"
 %endif
-emit_func_00411800_part_00
+emit_crt_prepare_process_launch_part_00
 
 ; raw 010C63..010C70 (explicit-data)
 %if ($ - $$) != 0x010C63
@@ -3064,7 +3064,7 @@ emit_file_data_0129_010c63
 %if ($ - $$) != 0x010C70
     %error "layout drift at raw 010C70"
 %endif
-emit_func_00411870_part_00
+emit_crt_multibyte_toupper_part_00
 
 ; raw 010CFE..011050 (explicit-data)
 %if ($ - $$) != 0x010CFE
@@ -3076,7 +3076,7 @@ emit_file_data_0130_010cfe
 %if ($ - $$) != 0x011050
     %error "layout drift at raw 011050"
 %endif
-emit_func_00411c50_part_00
+emit_crt_is_multibyte_lead_byte_part_00
 
 ; raw 011062..0110C0 (explicit-data)
 %if ($ - $$) != 0x011062
@@ -3088,7 +3088,7 @@ emit_file_data_0131_011062
 %if ($ - $$) != 0x0110C0
     %error "layout drift at raw 0110C0"
 %endif
-emit_func_00411cc0_part_00
+emit_crt_test_multibyte_flags_part_00
 
 ; raw 0110FA..011100 (explicit-data)
 %if ($ - $$) != 0x0110FA
@@ -3100,7 +3100,7 @@ emit_file_data_0132_0110fa
 %if ($ - $$) != 0x011100
     %error "layout drift at raw 011100"
 %endif
-emit_func_00411d00_part_00
+emit_crt_initialize_environment_vector_part_00
 
 ; raw 0111EE..0111F0 (explicit-data)
 %if ($ - $$) != 0x0111EE
@@ -3112,7 +3112,7 @@ emit_file_data_0133_0111ee
 %if ($ - $$) != 0x0111F0
     %error "layout drift at raw 0111F0"
 %endif
-emit_func_00411df0_part_00
+emit_crt_initialize_arguments_part_00
 
 ; raw 01128E..011290 (explicit-data)
 %if ($ - $$) != 0x01128E
@@ -3124,7 +3124,7 @@ emit_file_data_0134_01128e
 %if ($ - $$) != 0x011290
     %error "layout drift at raw 011290"
 %endif
-emit_func_00411e90_part_00
+emit_crt_parse_command_line_part_00
 
 ; raw 01149F..0116A0 (explicit-data)
 %if ($ - $$) != 0x01149F
@@ -3136,7 +3136,7 @@ emit_file_data_0135_01149f
 %if ($ - $$) != 0x0116A0
     %error "layout drift at raw 0116A0"
 %endif
-emit_func_004122a0_part_00
+emit_crt_get_environment_block_part_00
 
 ; raw 0117F6..011800 (explicit-data)
 %if ($ - $$) != 0x0117F6
@@ -3148,7 +3148,7 @@ emit_file_data_0136_0117f6
 %if ($ - $$) != 0x011800
     %error "layout drift at raw 011800"
 %endif
-emit_func_00412400_part_00
+emit_crt_set_multibyte_code_page_part_00
 
 ; raw 011A1B..011A20 (explicit-data)
 %if ($ - $$) != 0x011A1B
@@ -3160,7 +3160,7 @@ emit_file_data_0137_011a1b
 %if ($ - $$) != 0x011A20
     %error "layout drift at raw 011A20"
 %endif
-emit_func_00412620_part_00
+emit_crt_resolve_code_page_part_00
 
 ; raw 011A6D..011A70 (explicit-data)
 %if ($ - $$) != 0x011A6D
@@ -3172,7 +3172,7 @@ emit_file_data_0138_011a6d
 %if ($ - $$) != 0x011A70
     %error "layout drift at raw 011A70"
 %endif
-emit_func_00412670_part_00
+emit_crt_code_page_to_locale_part_00
 
 ; raw 011AA8..011AD0 (explicit-data)
 %if ($ - $$) != 0x011AA8
@@ -3184,7 +3184,7 @@ emit_file_data_0139_011aa8
 %if ($ - $$) != 0x011AD0
     %error "layout drift at raw 011AD0"
 %endif
-emit_func_004126d0_part_00
+emit_crt_reset_multibyte_tables_part_00
 
 ; raw 011AFD..011B10 (explicit-data)
 %if ($ - $$) != 0x011AFD
@@ -3196,7 +3196,7 @@ emit_file_data_0140_011afd
 %if ($ - $$) != 0x011B10
     %error "layout drift at raw 011B10"
 %endif
-emit_func_00412710_part_00
+emit_crt_initialize_multibyte_code_page_part_00
 
 ; raw 011B1B..011B20 (explicit-data)
 %if ($ - $$) != 0x011B1B
@@ -3208,7 +3208,7 @@ emit_file_data_0141_011b1b
 %if ($ - $$) != 0x011B20
     %error "layout drift at raw 011B20"
 %endif
-emit_func_00412720_part_00
+emit_crt_initialize_thread_storage_part_00
 
 ; raw 011B7C..011BB0 (explicit-data)
 %if ($ - $$) != 0x011B7C
@@ -3220,7 +3220,7 @@ emit_file_data_0142_011b7c
 %if ($ - $$) != 0x011BB0
     %error "layout drift at raw 011BB0"
 %endif
-emit_func_004127b0_part_00
+emit_crt_initialize_thread_defaults_part_00
 
 ; raw 011BC3..011BD0 (explicit-data)
 %if ($ - $$) != 0x011BC3
@@ -3232,7 +3232,7 @@ emit_file_data_0143_011bc3
 %if ($ - $$) != 0x011BD0
     %error "layout drift at raw 011BD0"
 %endif
-emit_func_004127d0_part_00
+emit_crt_get_thread_data_part_00
 
 ; raw 011C4A..011D10 (explicit-data)
 %if ($ - $$) != 0x011C4A
@@ -3244,7 +3244,7 @@ emit_file_data_0144_011c4a
 %if ($ - $$) != 0x011D10
     %error "layout drift at raw 011D10"
 %endif
-emit_func_00412910_part_00
+emit_crt_emit_runtime_error_banner_part_00
 
 ; raw 011D4D..011D50 (explicit-data)
 %if ($ - $$) != 0x011D4D
@@ -3256,7 +3256,7 @@ emit_file_data_0145_011d4d
 %if ($ - $$) != 0x011D50
     %error "layout drift at raw 011D50"
 %endif
-emit_func_00412950_part_00
+emit_crt_report_runtime_error_part_00
 
 ; raw 011F26..012040 (explicit-data)
 %if ($ - $$) != 0x011F26
@@ -3268,7 +3268,7 @@ emit_file_data_0146_011f26
 %if ($ - $$) != 0x012040
     %error "layout drift at raw 012040"
 %endif
-emit_func_00412c40_part_00
+emit_crt_allocate_stream_buffer_part_00
 
 ; raw 01209D..0120A0 (explicit-data)
 %if ($ - $$) != 0x01209D
@@ -3280,7 +3280,7 @@ emit_file_data_0147_01209d
 %if ($ - $$) != 0x0120A0
     %error "layout drift at raw 0120A0"
 %endif
-emit_func_00412ca0_part_00
+emit_crt_isatty_part_00
 
 ; raw 0120CB..0120D0 (explicit-data)
 %if ($ - $$) != 0x0120CB
@@ -3292,7 +3292,7 @@ emit_file_data_0148_0120cb
 %if ($ - $$) != 0x0120D0
     %error "layout drift at raw 0120D0"
 %endif
-emit_func_00412cd0_part_00
+emit_crt_wctomb_part_00
 
 ; raw 01213C..012140 (explicit-data)
 %if ($ - $$) != 0x01213C
@@ -3304,7 +3304,7 @@ emit_file_data_0149_01213c
 %if ($ - $$) != 0x012140
     %error "layout drift at raw 012140"
 %endif
-emit_func_00412d40_part_00
+emit_crt_wctomb_unlocked_part_00
 
 ; raw 0121B2..0121C0 (explicit-data)
 %if ($ - $$) != 0x0121B2
@@ -3316,7 +3316,7 @@ emit_file_data_0150_0121b2
 %if ($ - $$) != 0x0121C0
     %error "layout drift at raw 0121C0"
 %endif
-emit_func_00412dc0_part_00
+emit_crt_unsigned_divide_64_part_00
 
 ; raw 012228..012230 (explicit-data)
 %if ($ - $$) != 0x012228
@@ -3328,7 +3328,7 @@ emit_file_data_0151_012228
 %if ($ - $$) != 0x012230
     %error "layout drift at raw 012230"
 %endif
-emit_func_00412e30_part_00
+emit_crt_unsigned_remainder_64_part_00
 
 ; raw 0122A5..012370 (explicit-data)
 %if ($ - $$) != 0x0122A5
@@ -3340,7 +3340,7 @@ emit_file_data_0152_0122a5
 %if ($ - $$) != 0x012370
     %error "layout drift at raw 012370"
 %endif
-emit_func_00412f70_part_00
+emit_crt_open_shared_descriptor_part_00
 
 ; raw 0126C1..0127C0 (explicit-data)
 %if ($ - $$) != 0x0126C1
@@ -3352,7 +3352,7 @@ emit_file_data_0153_0126c1
 %if ($ - $$) != 0x0127C0
     %error "layout drift at raw 0127C0"
 %endif
-emit_func_004133c0_part_00
+emit_crt_load_time_locale_part_00
 
 ; raw 012B31..012B40 (explicit-data)
 %if ($ - $$) != 0x012B31
@@ -3364,7 +3364,7 @@ emit_file_data_0154_012b31
 %if ($ - $$) != 0x012B40
     %error "layout drift at raw 012B40"
 %endif
-emit_func_00413740_part_00
+emit_crt_free_time_locale_strings_part_00
 
 ; raw 012D73..012D80 (explicit-data)
 %if ($ - $$) != 0x012D73
@@ -3376,7 +3376,7 @@ emit_file_data_0155_012d73
 %if ($ - $$) != 0x012D80
     %error "layout drift at raw 012D80"
 %endif
-emit_func_00413980_part_00
+emit_crt_build_time_format_part_00
 
 ; raw 012E76..013080 (explicit-data)
 %if ($ - $$) != 0x012E76
@@ -3388,7 +3388,7 @@ emit_file_data_0156_012e76
 %if ($ - $$) != 0x013080
     %error "layout drift at raw 013080"
 %endif
-emit_func_00413c80_part_00
+emit_crt_decode_grouping_digits_part_00
 
 ; raw 0130B3..0131B0 (explicit-data)
 %if ($ - $$) != 0x0130B3
@@ -3400,7 +3400,7 @@ emit_file_data_0157_0130b3
 %if ($ - $$) != 0x0131B0
     %error "layout drift at raw 0131B0"
 %endif
-emit_func_00413db0_part_00
+emit_crt_load_monetary_locale_part_00
 
 ; raw 0132FB..013300 (explicit-data)
 %if ($ - $$) != 0x0132FB
@@ -3412,7 +3412,7 @@ emit_file_data_0158_0132fb
 %if ($ - $$) != 0x013300
     %error "layout drift at raw 013300"
 %endif
-emit_func_00413f00_part_00
+emit_crt_decode_monetary_grouping_part_00
 
 ; raw 013333..013340 (explicit-data)
 %if ($ - $$) != 0x013333
@@ -3424,7 +3424,7 @@ emit_file_data_0159_013333
 %if ($ - $$) != 0x013340
     %error "layout drift at raw 013340"
 %endif
-emit_func_00413f40_part_00
+emit_crt_free_monetary_strings_part_00
 
 ; raw 0133A6..013680 (explicit-data)
 %if ($ - $$) != 0x0133A6
@@ -3436,7 +3436,7 @@ emit_file_data_0160_0133a6
 %if ($ - $$) != 0x013680
     %error "layout drift at raw 013680"
 %endif
-emit_func_00414280_part_00
+emit_crt_strncpy_part_00
 
 ; raw 01377E..013780 (explicit-data)
 %if ($ - $$) != 0x01377E
@@ -3448,7 +3448,7 @@ emit_file_data_0161_01377e
 %if ($ - $$) != 0x013780
     %error "layout drift at raw 013780"
 %endif
-emit_func_00414380_part_00
+emit_crt_strspn_part_00
 
 ; raw 0137BE..0137C0 (explicit-data)
 %if ($ - $$) != 0x0137BE
@@ -3460,7 +3460,7 @@ emit_file_data_0162_0137be
 %if ($ - $$) != 0x0137C0
     %error "layout drift at raw 0137C0"
 %endif
-emit_func_004143c0_part_00
+emit_crt_strpbrk_part_00
 
 ; raw 0137FA..013D00 (explicit-data)
 %if ($ - $$) != 0x0137FA
@@ -3472,7 +3472,7 @@ emit_file_data_0163_0137fa
 %if ($ - $$) != 0x013D00
     %error "layout drift at raw 013D00"
 %endif
-emit_func_00414900_part_00
+emit_crt_map_wide_string_part_00
 
 ; raw 013F07..013F10 (explicit-data)
 %if ($ - $$) != 0x013F07
@@ -3484,7 +3484,7 @@ emit_file_data_0164_013f07
 %if ($ - $$) != 0x013F10
     %error "layout drift at raw 013F10"
 %endif
-emit_func_00414b10_part_00
+emit_crt_bounded_wide_length_part_00
 
 ; raw 013F45..013F50 (explicit-data)
 %if ($ - $$) != 0x013F45
@@ -3496,7 +3496,7 @@ emit_file_data_0165_013f45
 %if ($ - $$) != 0x013F50
     %error "layout drift at raw 013F50"
 %endif
-emit_func_00414b50_part_00
+emit_crt_map_ansi_string_part_00
 
 ; raw 01416C..014170 (explicit-data)
 %if ($ - $$) != 0x01416C
@@ -3508,7 +3508,7 @@ emit_file_data_0166_01416c
 %if ($ - $$) != 0x014170
     %error "layout drift at raw 014170"
 %endif
-emit_func_00414d70_part_00
+emit_crt_bounded_mapping_length_part_00
 
 ; raw 01419F..0141A0 (explicit-data)
 %if ($ - $$) != 0x01419F
@@ -3520,7 +3520,7 @@ emit_file_data_0167_01419f
 %if ($ - $$) != 0x0141A0
     %error "layout drift at raw 0141A0"
 %endif
-emit_func_00414da0_part_00
+emit_crt_isctype_part_00
 
 ; raw 014233..014240 (explicit-data)
 %if ($ - $$) != 0x014233
@@ -3532,7 +3532,7 @@ emit_file_data_0168_014233
 %if ($ - $$) != 0x014240
     %error "layout drift at raw 014240"
 %endif
-emit_func_00414e40_part_00
+emit_crt_access_part_00
 
 ; raw 01428B..014290 (explicit-data)
 %if ($ - $$) != 0x01428B
@@ -3544,7 +3544,7 @@ emit_file_data_0169_01428b
 %if ($ - $$) != 0x014290
     %error "layout drift at raw 014290"
 %endif
-emit_func_00414e90_part_00
+emit_crt_multibyte_strchr_part_00
 
 ; raw 014352..014360 (explicit-data)
 %if ($ - $$) != 0x014352
@@ -3556,13 +3556,13 @@ emit_file_data_0170_014352
 %if ($ - $$) != 0x014360
     %error "layout drift at raw 014360"
 %endif
-emit_func_00414f60_part_00
+emit_crt_multibyte_strrchr_part_00
 
 ; raw 0143F0..0145AD (function)
 %if ($ - $$) != 0x0143F0
     %error "layout drift at raw 0143F0"
 %endif
-emit_func_00414ff0_part_00
+emit_crt_spawn_process_part_00
 
 ; raw 0145AD..0145C3 (explicit-data)
 %if ($ - $$) != 0x0145AD
@@ -3574,7 +3574,7 @@ emit_file_data_0171_0145ad
 %if ($ - $$) != 0x0145C3
     %error "layout drift at raw 0145C3"
 %endif
-emit_func_00414ff0_part_01
+emit_crt_spawn_process_part_01
 
 ; raw 014661..014680 (explicit-data)
 %if ($ - $$) != 0x014661
@@ -3586,7 +3586,7 @@ emit_file_data_0172_014661
 %if ($ - $$) != 0x014680
     %error "layout drift at raw 014680"
 %endif
-emit_func_00415280_part_00
+emit_crt_build_process_strings_part_00
 
 ; raw 014927..014930 (explicit-data)
 %if ($ - $$) != 0x014927
@@ -3610,7 +3610,7 @@ emit_file_data_0174_01494e
 %if ($ - $$) != 0x014950
     %error "layout drift at raw 014950"
 %endif
-emit_func_00415550_part_00
+emit_crt_calloc_part_00
 
 ; raw 0149FB..014A00 (explicit-data)
 %if ($ - $$) != 0x0149FB
@@ -3622,7 +3622,7 @@ emit_file_data_0175_0149fb
 %if ($ - $$) != 0x014A00
     %error "layout drift at raw 014A00"
 %endif
-emit_func_00415600_part_00
+emit_crt_show_runtime_message_box_part_00
 
 ; raw 014A8F..014B30 (explicit-data)
 %if ($ - $$) != 0x014A8F
@@ -3634,7 +3634,7 @@ emit_file_data_0176_014a8f
 %if ($ - $$) != 0x014B30
     %error "layout drift at raw 014B30"
 %endif
-emit_func_00415730_part_00
+emit_crt_report_runtime_error_two_part_00
 
 ; raw 014B3B..014BB0 (explicit-data)
 %if ($ - $$) != 0x014B3B
@@ -3646,7 +3646,7 @@ emit_file_data_0177_014b3b
 %if ($ - $$) != 0x014BB0
     %error "layout drift at raw 014BB0"
 %endif
-emit_func_004157b0_part_00
+emit_crt_resize_file_unlocked_part_00
 
 ; raw 014CFE..0153C0 (explicit-data)
 %if ($ - $$) != 0x014CFE
@@ -3658,7 +3658,7 @@ emit_file_data_0178_014cfe
 %if ($ - $$) != 0x0153C0
     %error "layout drift at raw 0153C0"
 %endif
-emit_func_00415fc0_part_00
+emit_crt_expand_time_directive_part_00
 
 ; raw 0158A6..015960 (explicit-data)
 %if ($ - $$) != 0x0158A6
@@ -3670,7 +3670,7 @@ emit_file_data_0179_0158a6
 %if ($ - $$) != 0x015960
     %error "layout drift at raw 015960"
 %endif
-emit_func_00416560_part_00
+emit_crt_append_time_string_part_00
 
 ; raw 01598D..015990 (explicit-data)
 %if ($ - $$) != 0x01598D
@@ -3682,7 +3682,7 @@ emit_file_data_0180_01598d
 %if ($ - $$) != 0x015990
     %error "layout drift at raw 015990"
 %endif
-emit_func_00416590_part_00
+emit_crt_append_time_number_part_00
 
 ; raw 015A23..015A30 (explicit-data)
 %if ($ - $$) != 0x015A23
@@ -3694,7 +3694,7 @@ emit_file_data_0181_015a23
 %if ($ - $$) != 0x015A30
     %error "layout drift at raw 015A30"
 %endif
-emit_func_00416630_part_00
+emit_crt_append_decimal_digits_part_00
 
 ; raw 015A95..015AA0 (explicit-data)
 %if ($ - $$) != 0x015A95
@@ -3706,7 +3706,7 @@ emit_file_data_0182_015a95
 %if ($ - $$) != 0x015AA0
     %error "layout drift at raw 015AA0"
 %endif
-emit_func_004166a0_part_00
+emit_crt_expand_locale_time_pattern_part_00
 
 ; raw 015D4B..015DF0 (explicit-data)
 %if ($ - $$) != 0x015D4B
@@ -3718,7 +3718,7 @@ emit_file_data_0183_015d4b
 %if ($ - $$) != 0x015DF0
     %error "layout drift at raw 015DF0"
 %endif
-emit_func_004169f0_part_00
+emit_crt_query_locale_field_part_00
 
 ; raw 015F9C..015FB0 (explicit-data)
 %if ($ - $$) != 0x015F9C
@@ -3730,7 +3730,7 @@ emit_file_data_0184_015f9c
 %if ($ - $$) != 0x015FB0
     %error "layout drift at raw 015FB0"
 %endif
-emit_func_00416bb0_part_00
+emit_crt_classify_wide_string_part_00
 
 ; raw 016134..016140 (explicit-data)
 %if ($ - $$) != 0x016134
@@ -3742,7 +3742,7 @@ emit_file_data_0185_016134
 %if ($ - $$) != 0x016140
     %error "layout drift at raw 016140"
 %endif
-emit_func_00416d40_part_00
+emit_crt_classify_ansi_string_part_00
 
 ; raw 01626D..016490 (explicit-data)
 %if ($ - $$) != 0x01626D
@@ -3754,13 +3754,13 @@ emit_file_data_0186_01626d
 %if ($ - $$) != 0x016490
     %error "layout drift at raw 016490"
 %endif
-emit_func_00417090_part_00
+emit_crt_get_wide_locale_info_part_00
 
 ; raw 0165C0..0166FF (function)
 %if ($ - $$) != 0x0165C0
     %error "layout drift at raw 0165C0"
 %endif
-emit_func_004171c0_part_00
+emit_crt_get_ansi_locale_info_part_00
 
 ; raw 0166FF..016720 (explicit-data)
 %if ($ - $$) != 0x0166FF
@@ -3772,7 +3772,7 @@ emit_file_data_0187_0166ff
 %if ($ - $$) != 0x016720
     %error "layout drift at raw 016720"
 %endif
-emit_func_00417320_part_00
+emit_crt_parse_wide_integer_part_00
 
 ; raw 016900..016920 (explicit-data)
 %if ($ - $$) != 0x016900
@@ -3784,7 +3784,7 @@ emit_file_data_0188_016900
 %if ($ - $$) != 0x016920
     %error "layout drift at raw 016920"
 %endif
-emit_func_00417520_part_00
+emit_crt_atoi_part_00
 
 ; raw 0169B9..016AA0 (explicit-data)
 %if ($ - $$) != 0x0169B9
@@ -3796,7 +3796,7 @@ emit_file_data_0189_0169b9
 %if ($ - $$) != 0x016AA0
     %error "layout drift at raw 016AA0"
 %endif
-emit_func_004176b0_part_00
+emit_crt_strchr_part_00
 
 ; raw 016AA5..016AB0 (explicit-data)
 %if ($ - $$) != 0x016AA5
@@ -3808,7 +3808,7 @@ emit_file_data_0190_016aa5
 %if ($ - $$) != 0x016AB0
     %error "layout drift at raw 016AB0"
 %endif
-emit_func_004176b0_part_01
+emit_crt_strchr_part_01
 
 ; raw 016B6C..016BE0 (explicit-data)
 %if ($ - $$) != 0x016B6C
@@ -3820,7 +3820,7 @@ emit_file_data_0191_016b6c
 %if ($ - $$) != 0x016BE0
     %error "layout drift at raw 016BE0"
 %endif
-emit_func_004177e0_part_00
+emit_crt_set_descriptor_mode_part_00
 
 ; raw 016C44..016C50 (explicit-data)
 %if ($ - $$) != 0x016C44
@@ -3832,7 +3832,7 @@ emit_file_data_0192_016c44
 %if ($ - $$) != 0x016C50
     %error "layout drift at raw 016C50"
 %endif
-emit_func_00417850_part_00
+emit_crt_probe_and_allocate_stack_part_00
 
 ; raw 016C7F..016C80 (explicit-data)
 %if ($ - $$) != 0x016C7F
@@ -3844,7 +3844,7 @@ emit_file_data_0193_016c7f
 %if ($ - $$) != 0x016C80
     %error "layout drift at raw 016C80"
 %endif
-emit_func_00417880_part_00
+emit_crt_initialize_timezone_once_part_00
 
 ; raw 016CB2..016CE0 (explicit-data)
 %if ($ - $$) != 0x016CB2
@@ -3856,7 +3856,7 @@ emit_file_data_0194_016cb2
 %if ($ - $$) != 0x016CE0
     %error "layout drift at raw 016CE0"
 %endif
-emit_func_004178e0_part_00
+emit_crt_load_timezone_part_00
 
 ; raw 016FB8..017400 (explicit-data)
 %if ($ - $$) != 0x016FB8
@@ -3868,7 +3868,7 @@ emit_file_data_0195_016fb8
 %if ($ - $$) != 0x017400
     %error "layout drift at raw 017400"
 %endif
-emit_func_00418000_part_00
+emit_crt_copy_memory_bytes_part_00
 
 ; raw 01745B..01745C (explicit-data)
 %if ($ - $$) != 0x01745B
@@ -3880,7 +3880,7 @@ emit_file_data_0196_01745b
 %if ($ - $$) != 0x01745C
     %error "layout drift at raw 01745C"
 %endif
-emit_func_00418000_part_01
+emit_crt_copy_memory_bytes_part_01
 
 ; raw 017463..017470 (explicit-data)
 %if ($ - $$) != 0x017463
@@ -3892,7 +3892,7 @@ emit_file_data_0197_017463
 %if ($ - $$) != 0x017470
     %error "layout drift at raw 017470"
 %endif
-emit_func_00418000_part_02
+emit_crt_copy_memory_bytes_part_02
 
 ; raw 017499..01749C (explicit-data)
 %if ($ - $$) != 0x017499
@@ -3904,7 +3904,7 @@ emit_file_data_0198_017499
 %if ($ - $$) != 0x01749C
     %error "layout drift at raw 01749C"
 %endif
-emit_func_00418000_part_03
+emit_crt_copy_memory_bytes_part_03
 
 ; raw 0174BF..0174C0 (explicit-data)
 %if ($ - $$) != 0x0174BF
@@ -3916,7 +3916,7 @@ emit_file_data_0199_0174bf
 %if ($ - $$) != 0x0174C0
     %error "layout drift at raw 0174C0"
 %endif
-emit_func_00418000_part_04
+emit_crt_copy_memory_bytes_part_04
 
 ; raw 0174D9..0174FC (explicit-data)
 %if ($ - $$) != 0x0174D9
@@ -3928,7 +3928,7 @@ emit_file_data_0200_0174d9
 %if ($ - $$) != 0x0174FC
     %error "layout drift at raw 0174FC"
 %endif
-emit_func_00418000_part_05
+emit_crt_copy_memory_bytes_part_05
 
 ; raw 017546..017558 (explicit-data)
 %if ($ - $$) != 0x017546
@@ -3940,7 +3940,7 @@ emit_file_data_0201_017546
 %if ($ - $$) != 0x017558
     %error "layout drift at raw 017558"
 %endif
-emit_func_00418000_part_06
+emit_crt_copy_memory_bytes_part_06
 
 ; raw 01755F..017560 (explicit-data)
 %if ($ - $$) != 0x01755F
@@ -3952,7 +3952,7 @@ emit_file_data_0202_01755f
 %if ($ - $$) != 0x017560
     %error "layout drift at raw 017560"
 %endif
-emit_func_00418000_part_07
+emit_crt_copy_memory_bytes_part_07
 
 ; raw 01756B..01756C (explicit-data)
 %if ($ - $$) != 0x01756B
@@ -3964,7 +3964,7 @@ emit_file_data_0203_01756b
 %if ($ - $$) != 0x01756C
     %error "layout drift at raw 01756C"
 %endif
-emit_func_00418000_part_08
+emit_crt_copy_memory_bytes_part_08
 
 ; raw 01757D..017580 (explicit-data)
 %if ($ - $$) != 0x01757D
@@ -3976,7 +3976,7 @@ emit_file_data_0204_01757d
 %if ($ - $$) != 0x017580
     %error "layout drift at raw 017580"
 %endif
-emit_func_00418000_part_09
+emit_crt_copy_memory_bytes_part_09
 
 ; raw 017597..017598 (explicit-data)
 %if ($ - $$) != 0x017597
@@ -3988,7 +3988,7 @@ emit_file_data_0205_017597
 %if ($ - $$) != 0x017598
     %error "layout drift at raw 017598"
 %endif
-emit_func_00418000_part_10
+emit_crt_copy_memory_bytes_part_10
 
 ; raw 0175BE..0175C0 (explicit-data)
 %if ($ - $$) != 0x0175BE
@@ -4000,7 +4000,7 @@ emit_file_data_0206_0175be
 %if ($ - $$) != 0x0175C0
     %error "layout drift at raw 0175C0"
 %endif
-emit_func_00418000_part_11
+emit_crt_copy_memory_bytes_part_11
 
 ; raw 0175C9..0175CC (explicit-data)
 %if ($ - $$) != 0x0175C9
@@ -4012,7 +4012,7 @@ emit_file_data_0207_0175c9
 %if ($ - $$) != 0x0175CC
     %error "layout drift at raw 0175CC"
 %endif
-emit_func_00418000_part_12
+emit_crt_copy_memory_bytes_part_12
 
 ; raw 0175EB..0175F8 (explicit-data)
 %if ($ - $$) != 0x0175EB
@@ -4024,7 +4024,7 @@ emit_file_data_0208_0175eb
 %if ($ - $$) != 0x0175F8
     %error "layout drift at raw 0175F8"
 %endif
-emit_func_00418000_part_13
+emit_crt_copy_memory_bytes_part_13
 
 ; raw 017615..017618 (explicit-data)
 %if ($ - $$) != 0x017615
@@ -4036,7 +4036,7 @@ emit_file_data_0209_017615
 %if ($ - $$) != 0x017618
     %error "layout drift at raw 017618"
 %endif
-emit_func_00418000_part_14
+emit_crt_copy_memory_bytes_part_14
 
 ; raw 01763F..017640 (explicit-data)
 %if ($ - $$) != 0x01763F
@@ -4048,7 +4048,7 @@ emit_file_data_0210_01763f
 %if ($ - $$) != 0x017640
     %error "layout drift at raw 017640"
 %endif
-emit_func_00418000_part_15
+emit_crt_copy_memory_bytes_part_15
 
 ; raw 017671..017694 (explicit-data)
 %if ($ - $$) != 0x017671
@@ -4060,7 +4060,7 @@ emit_file_data_0211_017671
 %if ($ - $$) != 0x017694
     %error "layout drift at raw 017694"
 %endif
-emit_func_00418000_part_16
+emit_crt_copy_memory_bytes_part_16
 
 ; raw 0176DE..0176F0 (explicit-data)
 %if ($ - $$) != 0x0176DE
@@ -4072,7 +4072,7 @@ emit_file_data_0212_0176de
 %if ($ - $$) != 0x0176F0
     %error "layout drift at raw 0176F0"
 %endif
-emit_func_00418000_part_17
+emit_crt_copy_memory_bytes_part_17
 
 ; raw 0176F7..0176F8 (explicit-data)
 %if ($ - $$) != 0x0176F7
@@ -4084,7 +4084,7 @@ emit_file_data_0213_0176f7
 %if ($ - $$) != 0x0176F8
     %error "layout drift at raw 0176F8"
 %endif
-emit_func_00418000_part_18
+emit_crt_copy_memory_bytes_part_18
 
 ; raw 017705..017708 (explicit-data)
 %if ($ - $$) != 0x017705
@@ -4096,7 +4096,7 @@ emit_file_data_0214_017705
 %if ($ - $$) != 0x017708
     %error "layout drift at raw 017708"
 %endif
-emit_func_00418000_part_19
+emit_crt_copy_memory_bytes_part_19
 
 ; raw 01771B..01771C (explicit-data)
 %if ($ - $$) != 0x01771B
@@ -4108,7 +4108,7 @@ emit_file_data_0215_01771b
 %if ($ - $$) != 0x01771C
     %error "layout drift at raw 01771C"
 %endif
-emit_func_00418000_part_20
+emit_crt_copy_memory_bytes_part_20
 
 ; raw 017735..017740 (explicit-data)
 %if ($ - $$) != 0x017735
@@ -4120,7 +4120,7 @@ emit_file_data_0216_017735
 %if ($ - $$) != 0x017740
     %error "layout drift at raw 017740"
 %endif
-emit_func_00418340_part_00
+emit_crt_towupper_part_00
 
 ; raw 0177C8..0177D0 (explicit-data)
 %if ($ - $$) != 0x0177C8
@@ -4132,7 +4132,7 @@ emit_file_data_0217_0177c8
 %if ($ - $$) != 0x0177D0
     %error "layout drift at raw 0177D0"
 %endif
-emit_func_004183d0_part_00
+emit_crt_towupper_unlocked_part_00
 
 ; raw 01784D..017850 (explicit-data)
 %if ($ - $$) != 0x01784D
@@ -4144,7 +4144,7 @@ emit_file_data_0218_01784d
 %if ($ - $$) != 0x017850
     %error "layout drift at raw 017850"
 %endif
-emit_func_00418450_part_00
+emit_crt_iswctype_part_00
 
 ; raw 0178B4..017920 (explicit-data)
 %if ($ - $$) != 0x0178B4
@@ -4156,7 +4156,7 @@ emit_file_data_0219_0178b4
 %if ($ - $$) != 0x017920
     %error "layout drift at raw 017920"
 %endif
-emit_func_00418520_part_00
+emit_crt_wcstombs_part_00
 
 ; raw 017991..0179A0 (explicit-data)
 %if ($ - $$) != 0x017991
@@ -4168,7 +4168,7 @@ emit_file_data_0220_017991
 %if ($ - $$) != 0x0179A0
     %error "layout drift at raw 0179A0"
 %endif
-emit_func_004185a0_part_00
+emit_crt_wcstombs_unlocked_part_00
 
 ; raw 017B8A..017B90 (explicit-data)
 %if ($ - $$) != 0x017B8A
@@ -4180,7 +4180,7 @@ emit_file_data_0221_017b8a
 %if ($ - $$) != 0x017B90
     %error "layout drift at raw 017B90"
 %endif
-emit_func_00418790_part_00
+emit_crt_bounded_wide_conversion_count_part_00
 
 ; raw 017BC2..017C00 (explicit-data)
 %if ($ - $$) != 0x017BC2
@@ -4192,7 +4192,7 @@ emit_file_data_0222_017bc2
 %if ($ - $$) != 0x017C00
     %error "layout drift at raw 017C00"
 %endif
-emit_func_00418800_part_00
+emit_crt_getenv_unlocked_part_00
 
 ; raw 017C8E..017C90 (explicit-data)
 %if ($ - $$) != 0x017C8E
@@ -4204,7 +4204,7 @@ emit_file_data_0223_017c8e
 %if ($ - $$) != 0x017C90
     %error "layout drift at raw 017C90"
 %endif
-emit_func_00418890_part_00
+emit_crt_compare_environment_names_part_00
 
 ; raw 017CCB..017CD0 (explicit-data)
 %if ($ - $$) != 0x017CCB
@@ -4216,7 +4216,7 @@ emit_file_data_0224_017ccb
 %if ($ - $$) != 0x017CD0
     %error "layout drift at raw 017CD0"
 %endif
-emit_func_004188d0_part_00
+emit_crt_convert_wide_environment_part_00
 
 ; raw 017D4A..017FA0 (explicit-data)
 %if ($ - $$) != 0x017D4A
@@ -4228,7 +4228,7 @@ emit_file_data_0225_017d4a
 %if ($ - $$) != 0x017FA0
     %error "layout drift at raw 017FA0"
 %endif
-emit_func_00418ba0_part_00
+emit_crt_compare_ansi_strings_part_00
 
 ; raw 018265..018270 (explicit-data)
 %if ($ - $$) != 0x018265
@@ -4240,7 +4240,7 @@ emit_file_data_0226_018265
 %if ($ - $$) != 0x018270
     %error "layout drift at raw 018270"
 %endif
-emit_func_00418e70_part_00
+emit_crt_bounded_comparison_length_part_00
 
 ; raw 01829F..0182A0 (explicit-data)
 %if ($ - $$) != 0x01829F
@@ -4252,7 +4252,7 @@ emit_file_data_0227_01829f
 %if ($ - $$) != 0x0182A0
     %error "layout drift at raw 0182A0"
 %endif
-emit_func_00418ea0_part_00
+emit_crt_update_environment_entry_part_00
 
 ; raw 0184A3..0184B0 (explicit-data)
 %if ($ - $$) != 0x0184A3
@@ -4264,7 +4264,7 @@ emit_file_data_0228_0184a3
 %if ($ - $$) != 0x0184B0
     %error "layout drift at raw 0184B0"
 %endif
-emit_func_004190b0_part_00
+emit_crt_find_environment_index_part_00
 
 ; raw 018524..018530 (explicit-data)
 %if ($ - $$) != 0x018524
@@ -4276,7 +4276,7 @@ emit_file_data_0229_018524
 %if ($ - $$) != 0x018530
     %error "layout drift at raw 018530"
 %endif
-emit_func_00419130_part_00
+emit_crt_duplicate_string_vector_part_00
 
 ; raw 01859F..0185A0 (explicit-data)
 %if ($ - $$) != 0x01859F
@@ -4288,13 +4288,13 @@ emit_file_data_0230_01859f
 %if ($ - $$) != 0x0185A0
     %error "layout drift at raw 0185A0"
 %endif
-emit_func_004191a0_part_00
+emit_crt_realloc_part_00
 
 ; raw 018750..0187A0 (function)
 %if ($ - $$) != 0x018750
     %error "layout drift at raw 018750"
 %endif
-emit_func_00419350_part_00
+emit_crt_strdup_part_00
 
 ; raw 0187A0..0188A2 (explicit-data)
 %if ($ - $$) != 0x0187A0

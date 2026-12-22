@@ -4,7 +4,7 @@
 #include <vector>
 #include <cstdint>
 #include <string>
-#include <fstream>
+#include "xmi_archive.h"
 #include <bit>
 #include <algorithm>
 #include <array>
@@ -1769,397 +1769,54 @@ void musicStop()
 #endif
 }
 
-/*
-===============================================================================
-Function Name: xmiConverter
-
-Description:
-	- Converts XMI data (read from RLEntry within XMI.GJD) to a standard
-	  MIDI Format 0 file in memory.
-
-Parameters:
-	- const RLEntry& song: Specifies the offset and length of the XMI song
-						   data within the "XMI.GJD" file container.
-
-Return:
-	- std::vector<uint8_t>: The converted MIDI data in memory.
-===============================================================================
-*/
 std::vector<uint8_t> xmiConverter(const RLEntry &song)
 {
-	//
-	// Types, Constants, and Helpers
-	//
-	struct NoteOffEvent
-	{
-		uint32_t delta = 0xFFFFFFFF;
-		std::array<uint8_t, 3> data{};
-	};
-	constexpr std::array<uint8_t, 18> midiHeader = {
-		'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0, 60, 'M', 'T', 'r', 'k'};
-	constexpr uint32_t DefaultTempo = 120;
-	constexpr uint32_t XmiFreq = 120;
-	constexpr uint32_t DefaultTimebase = (XmiFreq * 60 / DefaultTempo);
-	constexpr uint32_t DefaultQN = (60 * 1000000 / DefaultTempo);
-
-	uint16_t timebase = 960;
-	uint32_t qnlen = DefaultQN;
-
-	// Sort function for note-off events
-	auto eventSort = [](const NoteOffEvent &a, const NoteOffEvent &b)
-	{ return a.delta < b.delta; };
-
-	// Read XMI data before constructing checked iterator helpers.
-	std::ifstream file(assetPath("XMI.GJD"), std::ios::binary);
-	if (!file)
-		throw std::runtime_error("Failed to open XMI.GJD");
-	std::vector<uint8_t> xmi(song.length);
-	file.seekg(song.offset);
-	if (!file.read(reinterpret_cast<char *>(xmi.data()), song.length))
-		throw std::runtime_error("Failed to read complete XMI entry: " + song.filename);
-
-	auto require = [](bool condition, std::string_view message)
-	{
-		if (!condition)
-			throw std::runtime_error(std::string(message));
-	};
-	auto end = xmi.end();
-
-	// Parse note-off delta time.
-	auto parse_noteoff_delta = [&](auto &it) -> uint32_t
-	{
-		uint32_t delta = 0;
-		for (int count = 0; count < 4; ++count)
-		{
-			require(it != end, "Truncated XMI note duration");
-			const uint8_t byte = *it++;
-			delta = (delta << 7) | (byte & 0x7F);
-			if ((byte & 0x80) == 0)
-				return delta;
-		}
-		throw std::runtime_error("XMI note duration is too long");
-	};
-
-	// Read SysEx length
-	auto read_varlen = [&](auto &it, auto limit) -> uint32_t
-	{
-		uint32_t value = 0;
-		for (int count = 0; count < 4; ++count)
-		{
-			require(it != limit, "Truncated MIDI variable-length value");
-			const uint8_t byte = *it++;
-			value = (value << 7) | (byte & 0x7F);
-			if ((byte & 0x80) == 0)
-				return value;
-		}
-		throw std::runtime_error("MIDI variable-length value is too long");
-	};
-
-	// Write variable-length values
-	auto write_varlen = [](auto out, uint32_t value)
-	{
-		uint32_t buffer = value & 0x7F;
-		while (value >>= 7)
-		{
-			buffer = (buffer << 8) | ((value & 0x7F) | 0x80);
-		}
-		for (;;)
-		{
-			*out++ = static_cast<uint8_t>(buffer & 0xFF);
-			if ((buffer & 0x80) == 0)
-				break;
-			buffer >>= 8;
-		}
-		return out;
-	};
-
-	auto it = xmi.begin();
-
-	//
-	// XMI Header, Branch skip
-	//
-	require(xmi.size() >= 58, "Truncated XMI header");
-	it += 4 * 12 + 2;
-	auto readBE32 = [&](auto &cursor) {
-		require(static_cast<size_t>(end - cursor) >= 4, "Truncated XMI 32-bit field");
-		const uint32_t value = (uint32_t(cursor[0]) << 24) | (uint32_t(cursor[1]) << 16) |
-		                       (uint32_t(cursor[2]) << 8) | uint32_t(cursor[3]);
-		cursor += 4;
-		return value;
-	};
-	uint32_t lTIMB = readBE32(it);
-	require(static_cast<size_t>(end - it) >= lTIMB, "XMI TIMB chunk exceeds entry");
-	it += lTIMB;
-
-	if (static_cast<size_t>(end - it) >= 4 && std::equal(it, it + 4, "RBRN"))
-	{
-		require(static_cast<size_t>(end - it) >= 10, "Truncated XMI RBRN chunk");
-		it += 8;
-		uint16_t nBranch = uint16_t(it[0]) | (uint16_t(it[1]) << 8);
-		it += 2;
-		require(static_cast<size_t>(end - it) >= size_t{nBranch} * 6, "XMI branch table exceeds entry");
-		it += size_t{nBranch} * 6;
-	}
-
-	require(static_cast<size_t>(end - it) >= 8, "Missing XMI EVNT chunk");
-	it += 4;
-	uint32_t lEVNT = readBE32(it);
-	require(static_cast<size_t>(end - it) >= lEVNT, "XMI EVNT chunk exceeds entry");
-	auto eventEnd = it + lEVNT;
-
-	//
-	// Decode Events
-	//
-	std::vector<uint8_t> midiDecode;
-	midiDecode.reserve(xmi.size());
-	auto decodeIt = std::back_inserter(midiDecode);
-
-	std::vector<NoteOffEvent> noteOffs;
-	noteOffs.reserve(64);
-	size_t noteOffCount = 0;
-
-	bool expectDelta = true;
-	while (it < eventEnd)
-	{
-		if (*it < 0x80)
-		{
-			// XMIDI delay bytes add up until the next status byte.
-			uint32_t delay = 0;
-			while (it != eventEnd && *it < 0x80)
-				delay += *it++;
-			require(it != eventEnd, "Truncated XMI delay");
-
-			// Handle pending note-offs
-			while (!noteOffs.empty() && delay > noteOffs.front().delta)
-			{
-				write_varlen(decodeIt, noteOffs[0].delta);
-				*decodeIt++ = noteOffs[0].data[0] & 0x8F;
-				*decodeIt++ = noteOffs[0].data[1];
-				*decodeIt++ = 0x7F;
-
-				delay -= noteOffs[0].delta;
-				for (size_t i = 1; i < noteOffCount; ++i)
-					noteOffs[i].delta -= noteOffs[0].delta;
-				noteOffs[0].delta = 0xFFFFFFFF;
-				noteOffs.erase(noteOffs.begin());
-				noteOffCount = noteOffs.size();
-			}
-			for (size_t i = 0; i < noteOffCount; ++i)
-				noteOffs[i].delta -= delay;
-
-			// Write delta
-			write_varlen(decodeIt, delay);
-			expectDelta = false;
-		}
-		else
-		{
-			if (expectDelta && *it >= 0x80)
-				*decodeIt++ = 0;
-			expectDelta = true;
-
-			if (*it == 0xFF)
-			{
-				require(static_cast<size_t>(eventEnd - it) >= 2, "Truncated XMI meta event");
-				if (*(it + 1) == 0x2F)
-				{
-					for (size_t i = 0; i < noteOffCount; ++i)
-					{
-						*decodeIt++ = noteOffs[i].data[0] & 0x8F;
-						*decodeIt++ = noteOffs[i].data[1];
-						*decodeIt++ = 0x7F;
-						*decodeIt++ = 0;
-					}
-					*decodeIt++ = *it++;
-					*decodeIt++ = *it++;
-					*decodeIt++ = 0;
-					break;
-				}
-				*decodeIt++ = *it++;
-				*decodeIt++ = *it++;
-				require(it != eventEnd, "Truncated XMI meta length");
-				uint32_t textlen = *it + 1;
-				require(static_cast<size_t>(eventEnd - it) >= textlen, "XMI meta event exceeds EVNT chunk");
-				decodeIt = std::copy_n(it, textlen, decodeIt);
-				it += textlen;
-			}
-			else if (*it == 0xF0 || *it == 0xF7)
-			{
-				*decodeIt++ = *it++;
-				const uint32_t length = read_varlen(it, eventEnd);
-				require(static_cast<size_t>(eventEnd - it) >= length, "XMI SysEx event exceeds EVNT chunk");
-				decodeIt = write_varlen(decodeIt, length);
-				decodeIt = std::copy_n(it, length, decodeIt);
-				it += length;
-			}
-			else if ((*it & 0xF0) == 0x80)
-			{ // Note Off
-				require(static_cast<size_t>(eventEnd - it) >= 3, "Truncated XMI note-off event");
-				decodeIt = std::copy_n(it, 3, decodeIt);
-				it += 3;
-			}
-			else if ((*it & 0xF0) == 0x90)
-			{ // Note On
-				require(static_cast<size_t>(eventEnd - it) >= 3, "Truncated XMI note-on event");
-				const uint8_t status = it[0];
-				const uint8_t note = it[1];
-				decodeIt = std::copy_n(it, 3, decodeIt);
-				it += 3;
-				uint32_t delta = parse_noteoff_delta(it);
-				noteOffs.push_back({delta, {status, note, 0}});
-				noteOffCount = noteOffs.size();
-				std::sort(noteOffs.begin(), noteOffs.end(), eventSort);
-			}
-			else if ((*it & 0xF0) == 0xA0)
-			{ // Key Pressure
-				require(static_cast<size_t>(eventEnd - it) >= 3, "Truncated XMI key-pressure event");
-				decodeIt = std::copy_n(it, 3, decodeIt);
-				it += 3;
-			}
-			else if ((*it & 0xF0) == 0xB0)
-			{ // Control Change
-				require(static_cast<size_t>(eventEnd - it) >= 3, "Truncated XMI control-change event");
-				decodeIt = std::copy_n(it, 3, decodeIt);
-				it += 3;
-			}
-			else if ((*it & 0xF0) == 0xC0)
-			{ // Program Change
-				require(static_cast<size_t>(eventEnd - it) >= 2, "Truncated XMI program-change event");
-				decodeIt = std::copy_n(it, 2, decodeIt);
-				it += 2;
-			}
-			else if ((*it & 0xF0) == 0xD0)
-			{ // Channel Pressure
-				require(static_cast<size_t>(eventEnd - it) >= 2, "Truncated XMI channel-pressure event");
-				decodeIt = std::copy_n(it, 2, decodeIt);
-				it += 2;
-			}
-			else if ((*it & 0xF0) == 0xE0)
-			{ // Pitch Bend
-				require(static_cast<size_t>(eventEnd - it) >= 3, "Truncated XMI pitch-bend event");
-				decodeIt = std::copy_n(it, 3, decodeIt);
-				it += 3;
-			}
-			else
-			{
-				++it;
-			}
-		}
-	}
-
-	//
-	// Write final MIDI data
-	//
-	std::vector<uint8_t> midiWrite;
-	midiWrite.reserve(midiDecode.size());
-	auto writeIt = std::back_inserter(midiWrite);
-	auto readIt = midiDecode.begin();
-
-	while (readIt < midiDecode.end())
-	{
-		// Delta-time
-		uint32_t delta = read_varlen(readIt, midiDecode.end());
-
-		// Adjust delta based on tempo
-		double factor = static_cast<double>(timebase) * DefaultQN / (static_cast<double>(qnlen) * DefaultTimebase);
-		delta = static_cast<uint32_t>(static_cast<double>(delta) * factor + 0.5);
-		write_varlen(writeIt, delta);
-
-		require(readIt != midiDecode.end(), "Truncated decoded MIDI event");
-		const uint8_t status = *readIt;
-		if (status >= 0x80 && status < 0xf0)
-		{
-			const size_t size = status >= 0xc0 && status < 0xe0 ? 2 : 3;
-			require(static_cast<size_t>(midiDecode.end() - readIt) >= size, "Truncated decoded MIDI channel event");
-			writeIt = std::copy_n(readIt, size, writeIt);
-			readIt += size;
-		}
-		else if (*readIt == 0xF0 || *readIt == 0xF7) // Sysex
-		{
-			*writeIt++ = *readIt++;
-			uint32_t exlen = read_varlen(readIt, midiDecode.end());
-			write_varlen(writeIt, exlen);
-			require(static_cast<size_t>(midiDecode.end() - readIt) >= exlen, "SysEx payload exceeds decoded MIDI data");
-			writeIt = std::copy_n(readIt, exlen, writeIt);
-			readIt += exlen;
-		}
-		else if (*readIt == 0xFF) // Meta Event
-		{
-			require(static_cast<size_t>(midiDecode.end() - readIt) >= 2, "Truncated decoded MIDI meta event");
-			*writeIt++ = *readIt++;
-			if (*readIt == 0x51) // Tempo
-			{
-				*writeIt++ = *readIt++;
-				require(static_cast<size_t>(midiDecode.end() - readIt) >= 4, "Truncated MIDI tempo event");
-				*writeIt++ = *readIt++;
-				qnlen = (static_cast<uint32_t>(readIt[0]) << 16) | (static_cast<uint32_t>(readIt[1]) << 8) | static_cast<uint32_t>(readIt[2]);
-				writeIt = std::copy_n(readIt, 3, writeIt);
-				readIt += 3;
-			}
-			else
-			{
-				*writeIt++ = *readIt++; // Meta type
-				require(readIt != midiDecode.end(), "Missing MIDI meta-event length");
-				uint32_t textlen = *readIt;
-				*writeIt++ = *readIt++; // Length
-				require(static_cast<size_t>(midiDecode.end() - readIt) >= textlen, "MIDI meta event exceeds decoded data");
-				writeIt = std::copy_n(readIt, textlen, writeIt);
-				readIt += textlen;
-			}
-		}
-	}
-
-	//
-	// MIDI Return output
-	//
-	std::vector<uint8_t> midiData;
-	auto header = midiHeader;
-	uint16_t swappedTimebase = _byteswap_ushort(timebase);
-	header[12] = static_cast<uint8_t>(swappedTimebase & 0xFF);
-	header[13] = static_cast<uint8_t>(swappedTimebase >> 8);
-
-	midiData.insert(midiData.end(), header.begin(), header.end());
-	require(midiWrite.size() <= std::numeric_limits<uint32_t>::max(), "Converted MIDI track is too large");
-	uint32_t trackLen = static_cast<uint32_t>(midiWrite.size());
-	uint32_t swappedTrackLen = _byteswap_ulong(trackLen);
-	midiData.insert(midiData.end(), reinterpret_cast<uint8_t *>(&swappedTrackLen), reinterpret_cast<uint8_t *>(&swappedTrackLen) + 4);
-	midiData.insert(midiData.end(), midiWrite.begin(), midiWrite.end());
-
-	return midiData;
+	const auto archive = mapFileReadOnly(assetPath("XMI.GJD"));
+	if (!archive)
+		throw std::runtime_error(archive.error());
+	return xmi2mid::convert(xmiEntry(*archive, song));
 }
 
 namespace
 {
-std::string xmiStem(const RLEntry &entry)
+// General MIDI requests one song. Software synths preload the archive.
+CachedMidi cacheMidiSong(const std::string *requested)
 {
-	return entry.filename.substr(0, entry.filename.find('.'));
-}
-
-CachedMidi cacheMidiSong(std::string_view songName)
-{
-	if (const CachedMidi alreadyCached = cachedMidi(songName))
-		return alreadyCached;
+	if (requested)
+	{
+		if (auto hit = cachedMidi(*requested))
+			return hit;
+	}
 	const auto entries = parseRLFile(assetPath("XMI.RL"));
 	if (!entries)
 	{
 		std::println(stderr, "ERROR: Cannot read XMI index: {}", entries.error());
 		return {};
 	}
-	for (const RLEntry &entry : *entries)
+	const auto archive = mapFileReadOnly(assetPath("XMI.GJD"));
+	if (!archive)
 	{
-		std::string stem = xmiStem(entry);
-		if (stem != songName)
+		std::println(stderr, "ERROR: {}", archive.error());
+		return {};
+	}
+	for (const auto &entry : *entries)
+	{
+		auto stem = entry.filename.substr(0, entry.filename.find('.'));
+		if (stem.empty() || (requested && stem != *requested) || g_midiCache.contains(stem))
 			continue;
 		try
 		{
-			auto converted = std::make_shared<const std::vector<uint8_t>>(
-				xmiConverter(entry));
-			g_midiCache.emplace(stem, converted);
-			return converted;
+			auto midi = std::make_shared<const std::vector<uint8_t>>(
+				xmi2mid::convert(xmiEntry(*archive, entry)));
+			g_midiCache.emplace(std::move(stem), midi);
+			if (requested)
+				return midi;
 		}
 		catch (const std::exception &error)
 		{
-			std::println(stderr, "ERROR: Cannot convert XMI '{}': {}", stem, error.what());
-			return {};
+			std::println(stderr, "WARNING: Cannot convert XMI '{}': {}", stem, error.what());
+			if (requested)
+				return {};
 		}
 	}
 	return {};
@@ -2167,30 +1824,8 @@ CachedMidi cacheMidiSong(std::string_view songName)
 
 void preloadMidiCache()
 {
-	if (!g_midiCache.empty())
-		return;
-	const auto entries = parseRLFile(assetPath("XMI.RL"));
-	if (!entries)
-	{
-		std::println(stderr, "ERROR: Cannot preload XMI cache: {}", entries.error());
-		return;
-	}
-	for (const RLEntry &entry : *entries)
-	{
-		std::string stem = xmiStem(entry);
-		if (stem.empty())
-			continue;
-		try
-		{
-			auto converted = std::make_shared<const std::vector<uint8_t>>(
-				xmiConverter(entry));
-			g_midiCache.emplace(std::move(stem), std::move(converted));
-		}
-		catch (const std::exception &error)
-		{
-			std::println(stderr, "WARNING: Cannot cache XMI '{}': {}", stem, error.what());
-		}
-	}
+	if (g_midiCache.empty())
+		cacheMidiSong(nullptr);
 }
 } // namespace
 
@@ -3013,7 +2648,7 @@ void xmiPrepare(
 				SetEvent(g_generalPreparedEvent);
 				SetEvent(g_generalStartedEvent);
 			};
-			const CachedMidi midi = cacheMidiSong(songName);
+			const CachedMidi midi = cacheMidiSong(&songName);
 			if (!midi)
 			{
 				std::println(stderr, "ERROR: XMI file '{}' not found.", songName);
@@ -3074,7 +2709,7 @@ void xmiPrepare(
 	if (!midi)
 	{
 		if (state.music_mode == "general")
-			midi = cacheMidiSong(songName);
+			midi = cacheMidiSong(&songName);
 		else
 		{
 			preloadMidiCache();

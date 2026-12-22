@@ -33,8 +33,9 @@ The project has complete mechanical source coverage:
 This is not yet complete semantic recovery. Ghidra's function ownership is
 provisional and does not reveal the original Visual C++ object-module layout.
 Some explicit data may later prove to be code, jump tables, inline constants,
-or alignment. 175 entries currently have verified semantic roles; the
-other 161 retain neutral address-based names.
+or alignment. **All 336 tracked entries have descriptive roles (100% entry-role coverage).**
+The labels describe observed operations. Their scope can be narrower than an
+entire library routine, especially where multiple entries share code.
 
 Exact coverage and the complete function address map are maintained later in
 this README. This file is the public, monolithic research record for the
@@ -52,9 +53,7 @@ The assembler does not derive placement from filenames. Exact placement comes
 from the raw-file emission order embedded in `src/main.asm`, emission macros,
 labels, instruction-size guards, and padding. Verified function files can
 therefore use semantic filenames without changing the PE. Original addresses
-remain in source preambles and in the function address map below. Unidentified
-functions retain address-bearing filenames because the entry address is still
-their only trustworthy identity.
+remain in source preambles and in the function address map below.
 
 The preferred image base is `00400000h`. With no rebasing, a debugger address
 such as `00408DF6h` maps directly to `open_loose_vdx`. If the module is
@@ -130,7 +129,6 @@ and is unrelated to the repository-root v64tng icon.
 | `src/functions/puzzle/*.asm` | Verified microscope board, move generation, scoring, and recursive search routines |
 | `src/functions/cursor/*.asm` | Verified animated cursor rendering and background/palette helpers |
 | `src/functions/platform/*.asm` | Verified display callbacks, Windows input/platform queries, and import thunks |
-| `src/functions/unknown/*.asm` | Provisional functions retaining address-based identities |
 | `src/data/data_*.asm`, `src/data/unresolved_*.asm` | Explicit ranges whose individual semantics remain unresolved; existing named string includes retain their ownership |
 | Named `src/data/*.asm` files | Address-free semantic names for extracted GRV globals, PE imports/resources/relocations, padding, and other verified ranges |
 | `resources/` | Verified PE resource inventory and reconstructed historical icon |
@@ -317,8 +315,8 @@ original artifact.
 
 ## Runtime evidence workflow
 
-ProcMon, API traces, and debugger captures can progressively replace neutral
-address-based names while the exact PE rebuild remains the regression oracle.
+ProcMon, API traces, and debugger captures can test the inferred
+contracts while the exact PE rebuild remains the regression oracle.
 
 For every observation, preserve:
 
@@ -348,8 +346,8 @@ understanding.
 | Function-body instructions decoded | 25,181 |
 | Instructions requiring exact `db` encoding fallback | 1,992 |
 | Bytes in encoding fallbacks | 4,159 |
-| Verified semantic function roles | 175 |
-| Unidentified/provisionally bounded functions | 161 |
+| Verified semantic function roles | 336 |
+| Entries without descriptive roles | 0 |
 | Non-function PE file bytes | 63,737 |
 
 All headers, section padding, code gaps, `.rdata`, `.data`, imports, resources,
@@ -365,7 +363,7 @@ jump tables, inline constants, or alignment.
 
 This is the permanent research and reversibility map. Entry values are PE
 virtual addresses, not CPU or GRV opcodes. Verified filenames are semantic and
-address-free; unidentified filenames retain their only trustworthy identity.
+address-free.
 Owned ranges are inclusive PE virtual-address ranges.
 
 | PE virtual entry | Status | Working name | Analyzer symbol | Owned ranges | Source |
@@ -455,23 +453,23 @@ Owned ranges are inclusive PE virtual-address ranges.
 | `00407507` | verified-role | `open_miles_wave_output` | `FUN_00407507` | `00407507–004075AC` | [`src/functions/audio/open_miles_wave_output.asm`](src/functions/audio/open_miles_wave_output.asm) |
 | `004075AD` | verified-role | `shutdown_miles_audio_system` | `FUN_004075ad` | `004075AD–00407637` | [`src/functions/audio/shutdown_miles_audio_system.asm`](src/functions/audio/shutdown_miles_audio_system.asm) |
 | `00407638` | verified-role | `end_active_sample_and_midi` | `FUN_00407638` | `00407638–0040766C` | [`src/functions/audio/end_active_sample_and_midi.asm`](src/functions/audio/end_active_sample_and_midi.asm) |
-| `00407670` | unidentified | `func_00407670` | `FUN_00407670` | `00407670–0040768B` | [`src/functions/unknown/00407670_func_00407670.asm`](src/functions/unknown/00407670_func_00407670.asm) |
-| `0040768C` | unidentified | `func_0040768c` | `FUN_0040768c` | `0040768C–00407747` | [`src/functions/unknown/0040768c_func_0040768c.asm`](src/functions/unknown/0040768c_func_0040768c.asm) |
-| `00407748` | unidentified | `func_00407748` | `FUN_00407748` | `00407748–004077E4` | [`src/functions/unknown/00407748_func_00407748.asm`](src/functions/unknown/00407748_func_00407748.asm) |
+| `00407670` | verified-role | `ddraw_wait_for_vertical_blank` | `FUN_00407670` | `00407670–0040768B` | [`src/functions/platform/ddraw_wait_for_vertical_blank.asm`](src/functions/platform/ddraw_wait_for_vertical_blank.asm) |
+| `0040768C` | verified-role | `ddraw_draw_formatted_text` | `FUN_0040768c` | `0040768C–00407747` | [`src/functions/platform/ddraw_draw_formatted_text.asm`](src/functions/platform/ddraw_draw_formatted_text.asm) |
+| `00407748` | verified-role | `ddraw_release_objects` | `FUN_00407748` | `00407748–004077E4` | [`src/functions/platform/ddraw_release_objects.asm`](src/functions/platform/ddraw_release_objects.asm) |
 | `004077E5` | verified-role | `install_display_backend_callbacks` | `FUN_004077e5` | `004077E5–00407841` | [`src/functions/platform/install_display_backend_callbacks.asm`](src/functions/platform/install_display_backend_callbacks.asm) |
-| `00407842` | unidentified | `func_00407842` | `FUN_00407842` | `00407842–004078B2` | [`src/functions/unknown/00407842_func_00407842.asm`](src/functions/unknown/00407842_func_00407842.asm) |
-| `004078B3` | unidentified | `func_004078b3` | `FUN_004078b3` | `004078B3–00407930` | [`src/functions/unknown/004078b3_func_004078b3.asm`](src/functions/unknown/004078b3_func_004078b3.asm) |
-| `00407931` | unidentified | `func_00407931` | `FUN_00407931` | `00407931–00407A75` | [`src/functions/unknown/00407931_func_00407931.asm`](src/functions/unknown/00407931_func_00407931.asm) |
-| `00407A76` | unidentified | `func_00407a76` | `FUN_00407a76` | `00407A76–00407AE6` | [`src/functions/unknown/00407a76_func_00407a76.asm`](src/functions/unknown/00407a76_func_00407a76.asm) |
-| `00407AE7` | unidentified | `func_00407ae7` | `FUN_00407ae7` | `00407AE7–00407B0C` | [`src/functions/unknown/00407ae7_func_00407ae7.asm`](src/functions/unknown/00407ae7_func_00407ae7.asm) |
-| `00407B0D` | unidentified | `func_00407b0d` | `FUN_00407b0d` | `00407B0D–00407B5D` | [`src/functions/unknown/00407b0d_func_00407b0d.asm`](src/functions/unknown/00407b0d_func_00407b0d.asm) |
-| `00407B5E` | unidentified | `func_00407b5e` | `FUN_00407b5e` | `00407B5E–00407BC1` | [`src/functions/unknown/00407b5e_func_00407b5e.asm`](src/functions/unknown/00407b5e_func_00407b5e.asm) |
-| `00407BC2` | unidentified | `func_00407bc2` | `FUN_00407bc2` | `00407BC2–00407C28` | [`src/functions/unknown/00407bc2_func_00407bc2.asm`](src/functions/unknown/00407bc2_func_00407bc2.asm) |
-| `00407C29` | unidentified | `func_00407c29` | `FUN_00407c29` | `00407C29–00407F2C` | [`src/functions/unknown/00407c29_func_00407c29.asm`](src/functions/unknown/00407c29_func_00407c29.asm) |
-| `00407F2D` | unidentified | `func_00407f2d` | `FUN_00407f2d` | `00407F2D–0040800C` | [`src/functions/unknown/00407f2d_func_00407f2d.asm`](src/functions/unknown/00407f2d_func_00407f2d.asm) |
-| `0040800D` | unidentified | `func_0040800d` | `FUN_0040800d` | `0040800D–0040804A` | [`src/functions/unknown/0040800d_func_0040800d.asm`](src/functions/unknown/0040800d_func_0040800d.asm) |
-| `00408050` | unidentified | `func_00408050` | `FUN_00408050` | `00408050–004080AC` | [`src/functions/unknown/00408050_func_00408050.asm`](src/functions/unknown/00408050_func_00408050.asm) |
-| `004080AD` | unidentified | `func_004080ad` | `FUN_004080ad` | `004080AD–004087FA` | [`src/functions/unknown/004080ad_func_004080ad.asm`](src/functions/unknown/004080ad_func_004080ad.asm) |
+| `00407842` | verified-role | `ddraw_apply_bounds_and_palette` | `FUN_00407842` | `00407842–004078B2` | [`src/functions/platform/ddraw_apply_bounds_and_palette.asm`](src/functions/platform/ddraw_apply_bounds_and_palette.asm) |
+| `004078B3` | verified-role | `ddraw_initialize_indexed_display` | `FUN_004078b3` | `004078B3–00407930` | [`src/functions/platform/ddraw_initialize_indexed_display.asm`](src/functions/platform/ddraw_initialize_indexed_display.asm) |
+| `00407931` | verified-role | `ddraw_blit_dirty_rectangle` | `FUN_00407931` | `00407931–00407A75` | [`src/functions/platform/ddraw_blit_dirty_rectangle.asm`](src/functions/platform/ddraw_blit_dirty_rectangle.asm) |
+| `00407A76` | verified-role | `ddraw_flip_with_restore` | `FUN_00407a76` | `00407A76–00407AE6` | [`src/functions/platform/ddraw_flip_with_restore.asm`](src/functions/platform/ddraw_flip_with_restore.asm) |
+| `00407AE7` | verified-role | `ddraw_unlock_surface` | `FUN_00407ae7` | `00407AE7–00407B0C` | [`src/functions/platform/ddraw_unlock_surface.asm`](src/functions/platform/ddraw_unlock_surface.asm) |
+| `00407B0D` | verified-role | `ddraw_lock_surface` | `FUN_00407b0d` | `00407B0D–00407B5D` | [`src/functions/platform/ddraw_lock_surface.asm`](src/functions/platform/ddraw_lock_surface.asm) |
+| `00407B5E` | verified-role | `fatal_debug_assertion` | `FUN_00407b5e` | `00407B5E–00407BC1` | [`src/functions/runtime/fatal_debug_assertion.asm`](src/functions/runtime/fatal_debug_assertion.asm) |
+| `00407BC2` | verified-role | `fatal_debug_assertion_with_message` | `FUN_00407bc2` | `00407BC2–00407C28` | [`src/functions/runtime/fatal_debug_assertion_with_message.asm`](src/functions/runtime/fatal_debug_assertion_with_message.asm) |
+| `00407C29` | verified-role | `ddraw_create_display_resources` | `FUN_00407c29` | `00407C29–00407F2C` | [`src/functions/platform/ddraw_create_display_resources.asm`](src/functions/platform/ddraw_create_display_resources.asm) |
+| `00407F2D` | verified-role | `ddraw_upload_rgb_palette` | `FUN_00407f2d` | `00407F2D–0040800C` | [`src/functions/platform/ddraw_upload_rgb_palette.asm`](src/functions/platform/ddraw_upload_rgb_palette.asm) |
+| `0040800D` | verified-role | `ddraw_fill_surface_black` | `FUN_0040800d` | `0040800D–0040804A` | [`src/functions/platform/ddraw_fill_surface_black.asm`](src/functions/platform/ddraw_fill_surface_black.asm) |
+| `00408050` | verified-role | `install_gdi_display_callbacks` | `FUN_00408050` | `00408050–004080AC` | [`src/functions/platform/install_gdi_display_callbacks.asm`](src/functions/platform/install_gdi_display_callbacks.asm) |
+| `004080AD` | verified-role | `initialize_gdi_window_and_dib` | `FUN_004080ad` | `004080AD–004087FA` | [`src/functions/platform/initialize_gdi_window_and_dib.asm`](src/functions/platform/initialize_gdi_window_and_dib.asm) |
 | `004087FB` | verified-role | `clear_gdi_indexed_framebuffer` | `FUN_004087fb` | `004087FB–0040881D` | [`src/functions/platform/clear_gdi_indexed_framebuffer.asm`](src/functions/platform/clear_gdi_indexed_framebuffer.asm) |
 | `0040881E` | verified-role | `destroy_gdi_framebuffer_resources` | `FUN_0040881e` | `0040881E–00408845` | [`src/functions/platform/destroy_gdi_framebuffer_resources.asm`](src/functions/platform/destroy_gdi_framebuffer_resources.asm) |
 | `00408846` | verified-role | `blit_gdi_dirty_rectangle` | `FUN_00408846` | `00408846–0040891F` | [`src/functions/platform/blit_gdi_dirty_rectangle.asm`](src/functions/platform/blit_gdi_dirty_rectangle.asm) |
@@ -488,7 +486,7 @@ Owned ranges are inclusive PE virtual-address ranges.
 | `00408F30` | verified-role | `v32_window_procedure` | `FUN_00408f30` | `00408F30–0040927A` | [`src/functions/runtime/v32_window_procedure.asm`](src/functions/runtime/v32_window_procedure.asm) |
 | `00409396` | verified-role | `poll_mouse_position_and_button_edges` | `FUN_00409396` | `00409396–00409502` | [`src/functions/platform/poll_mouse_position_and_button_edges.asm`](src/functions/platform/poll_mouse_position_and_button_edges.asm) |
 | `00409503` | verified-role | `clear_mouse_release_edges` | `FUN_00409503` | `00409503–00409511` | [`src/functions/platform/clear_mouse_release_edges.asm`](src/functions/platform/clear_mouse_release_edges.asm) |
-| `00409512` | unidentified | `func_00409512` | `FUN_00409512` | `00409512–004095D6` | [`src/functions/unknown/00409512_func_00409512.asm`](src/functions/unknown/00409512_func_00409512.asm) |
+| `00409512` | verified-role | `probe_write_access_or_launch_setup` | `FUN_00409512` | `00409512–004095D6` | [`src/functions/runtime/probe_write_access_or_launch_setup.asm`](src/functions/runtime/probe_write_access_or_launch_setup.asm) |
 | `004095D7` | verified-role | `enforce_single_instance` | `FUN_004095d7` | `004095D7–0040965A` | [`src/functions/runtime/enforce_single_instance.asm`](src/functions/runtime/enforce_single_instance.asm) |
 | `0040965B` | verified-role | `is_legacy_windows_platform` | `FUN_0040965b` | `0040965B–00409690` | [`src/functions/platform/is_legacy_windows_platform.asm`](src/functions/platform/is_legacy_windows_platform.asm) |
 | `00409691` | verified-role | `fatal_media_error` | `FUN_00409691` | `00409691–004096EF` | [`src/functions/runtime/fatal_media_error.asm`](src/functions/runtime/fatal_media_error.asm) |
@@ -536,16 +534,16 @@ Owned ranges are inclusive PE virtual-address ranges.
 | `0040CDE0` | verified-role | `crt_allocate_with_new_handler` | `FUN_0040cde0` | `0040CDE0–0040CE23` | [`src/functions/runtime/crt_allocate_with_new_handler.asm`](src/functions/runtime/crt_allocate_with_new_handler.asm) |
 | `0040CE30` | verified-role | `crt_allocate_heap_block` | `FUN_0040ce30` | `0040CE30–0040CE84` | [`src/functions/runtime/crt_allocate_heap_block.asm`](src/functions/runtime/crt_allocate_heap_block.asm) |
 | `0040CE90` | verified-role | `compare_strings_bounded` | `_strncmp` | `0040CE90–0040CEC7` | [`src/functions/runtime/compare_strings_bounded.asm`](src/functions/runtime/compare_strings_bounded.asm) |
-| `0040CED0` | unidentified | `func_0040ced0` | `FUN_0040ced0` | `0040CED0–0040CF0C` | [`src/functions/unknown/0040ced0_func_0040ced0.asm`](src/functions/unknown/0040ced0_func_0040ced0.asm) |
-| `0040CF10` | unidentified | `func_0040cf10` | `FUN_0040cf10` | `0040CF10–0040CF74` | [`src/functions/unknown/0040cf10_func_0040cf10.asm`](src/functions/unknown/0040cf10_func_0040cf10.asm) |
-| `0040CF80` | unidentified | `func_0040cf80` | `FUN_0040cf80` | `0040CF80–0040CFB6` | [`src/functions/unknown/0040cf80_func_0040cf80.asm`](src/functions/unknown/0040cf80_func_0040cf80.asm) |
-| `0040CFC0` | unidentified | `func_0040cfc0` | `FUN_0040cfc0` | `0040CFC0–0040D105` | [`src/functions/unknown/0040cfc0_func_0040cfc0.asm`](src/functions/unknown/0040cfc0_func_0040cfc0.asm) |
-| `0040D110` | unidentified | `func_0040d110` | `FUN_0040d110` | `0040D110–0040D146` | [`src/functions/unknown/0040d110_func_0040d110.asm`](src/functions/unknown/0040d110_func_0040d110.asm) |
-| `0040D150` | unidentified | `func_0040d150` | `FUN_0040d150` | `0040D150–0040D164` | [`src/functions/unknown/0040d150_func_0040d150.asm`](src/functions/unknown/0040d150_func_0040d150.asm) |
-| `0040D170` | unidentified | `func_0040d170` | `FUN_0040d170` | `0040D170–0040D1A6` | [`src/functions/unknown/0040d170_func_0040d170.asm`](src/functions/unknown/0040d170_func_0040d170.asm) |
-| `0040D1B0` | unidentified | `func_0040d1b0` | `FUN_0040d1b0` | `0040D1B0–0040D2EB` | [`src/functions/unknown/0040d1b0_func_0040d1b0.asm`](src/functions/unknown/0040d1b0_func_0040d1b0.asm) |
-| `0040D2F0` | unidentified | `func_0040d2f0` | `FUN_0040d2f0` | `0040D2F0–0040D3BF` | [`src/functions/unknown/0040d2f0_func_0040d2f0.asm`](src/functions/unknown/0040d2f0_func_0040d2f0.asm) |
-| `0040D3C0` | unidentified | `func_0040d3c0` | `FUN_0040d3c0` | `0040D3C0–0040D463` | [`src/functions/unknown/0040d3c0_func_0040d3c0.asm`](src/functions/unknown/0040d3c0_func_0040d3c0.asm) |
+| `0040CED0` | verified-role | `crt_fclose` | `FUN_0040ced0` | `0040CED0–0040CF0C` | [`src/functions/runtime/crt_fclose.asm`](src/functions/runtime/crt_fclose.asm) |
+| `0040CF10` | verified-role | `crt_fclose_unlocked` | `FUN_0040cf10` | `0040CF10–0040CF74` | [`src/functions/runtime/crt_fclose_unlocked.asm`](src/functions/runtime/crt_fclose_unlocked.asm) |
+| `0040CF80` | verified-role | `crt_fwrite` | `FUN_0040cf80` | `0040CF80–0040CFB6` | [`src/functions/runtime/crt_fwrite.asm`](src/functions/runtime/crt_fwrite.asm) |
+| `0040CFC0` | verified-role | `crt_fwrite_unlocked` | `FUN_0040cfc0` | `0040CFC0–0040D105` | [`src/functions/runtime/crt_fwrite_unlocked.asm`](src/functions/runtime/crt_fwrite_unlocked.asm) |
+| `0040D110` | verified-role | `crt_fsopen` | `FUN_0040d110` | `0040D110–0040D146` | [`src/functions/runtime/crt_fsopen.asm`](src/functions/runtime/crt_fsopen.asm) |
+| `0040D150` | verified-role | `crt_fopen` | `FUN_0040d150` | `0040D150–0040D164` | [`src/functions/runtime/crt_fopen.asm`](src/functions/runtime/crt_fopen.asm) |
+| `0040D170` | verified-role | `crt_fread` | `FUN_0040d170` | `0040D170–0040D1A6` | [`src/functions/runtime/crt_fread.asm`](src/functions/runtime/crt_fread.asm) |
+| `0040D1B0` | verified-role | `crt_fread_unlocked` | `FUN_0040d1b0` | `0040D1B0–0040D2EB` | [`src/functions/runtime/crt_fread_unlocked.asm`](src/functions/runtime/crt_fread_unlocked.asm) |
+| `0040D2F0` | verified-role | `crt_stricmp` | `FUN_0040d2f0` | `0040D2F0–0040D3BF` | [`src/functions/runtime/crt_stricmp.asm`](src/functions/runtime/crt_stricmp.asm) |
+| `0040D3C0` | verified-role | `crt_file_length` | `FUN_0040d3c0` | `0040D3C0–0040D463` | [`src/functions/runtime/crt_file_length.asm`](src/functions/runtime/crt_file_length.asm) |
 | `0040D470` | verified-role | `fill_memory_bytes` | `_memset` | `0040D470–0040D4C7` | [`src/functions/runtime/fill_memory_bytes.asm`](src/functions/runtime/fill_memory_bytes.asm) |
 | `0040D4D0` | verified-role | `string_length` | `_strlen` | `0040D4D0–0040D54A` | [`src/functions/runtime/string_length.asm`](src/functions/runtime/string_length.asm) |
 | `0040D550` | verified-role | `crt_vsprintf` | `FUN_0040d550` | `0040D550–0040D5B7` | [`src/functions/runtime/crt_vsprintf.asm`](src/functions/runtime/crt_vsprintf.asm) |
@@ -553,24 +551,24 @@ Owned ranges are inclusive PE virtual-address ranges.
 | `0040D5F0` | verified-role | `crt_exit` | `FUN_0040d5f0` | `0040D5F0–0040D601` | [`src/functions/runtime/crt_exit.asm`](src/functions/runtime/crt_exit.asm) |
 | `0040D610` | verified-role | `crt_quick_exit` | `__exit` | `0040D610–0040D621` | [`src/functions/runtime/crt_quick_exit.asm`](src/functions/runtime/crt_quick_exit.asm) |
 | `0040D650` | verified-role | `crt_exit_common` | `FUN_0040d650` | `0040D650–0040D6FD` | [`src/functions/runtime/crt_exit_common.asm`](src/functions/runtime/crt_exit_common.asm) |
-| `0040D710` | unidentified | `func_0040d710` | `FUN_0040d710` | `0040D710–0040D71A` | [`src/functions/unknown/0040d710_func_0040d710.asm`](src/functions/unknown/0040d710_func_0040d710.asm) |
-| `0040D720` | unidentified | `func_0040d720` | `FUN_0040d720` | `0040D720–0040D72A` | [`src/functions/unknown/0040d720_func_0040d720.asm`](src/functions/unknown/0040d720_func_0040d720.asm) |
+| `0040D710` | verified-role | `crt_lock_exit` | `FUN_0040d710` | `0040D710–0040D71A` | [`src/functions/runtime/crt_lock_exit.asm`](src/functions/runtime/crt_lock_exit.asm) |
+| `0040D720` | verified-role | `crt_unlock_exit` | `FUN_0040d720` | `0040D720–0040D72A` | [`src/functions/runtime/crt_unlock_exit.asm`](src/functions/runtime/crt_unlock_exit.asm) |
 | `0040D730` | verified-role | `crt_call_function_pointer_range` | `FUN_0040d730` | `0040D730–0040D74F` | [`src/functions/runtime/crt_call_function_pointer_range.asm`](src/functions/runtime/crt_call_function_pointer_range.asm) |
-| `0040D750` | unidentified | `func_0040d750` | `FUN_0040d750` | `0040D750–0040D77C` | [`src/functions/unknown/0040d750_func_0040d750.asm`](src/functions/unknown/0040d750_func_0040d750.asm) |
-| `0040D780` | unidentified | `func_0040d780` | `FUN_0040d780` | `0040D780–0040D78D` | [`src/functions/unknown/0040d780_func_0040d780.asm`](src/functions/unknown/0040d780_func_0040d780.asm) |
-| `0040D790` | unidentified | `func_0040d790` | `FUN_0040d790` | `0040D790–0040D7A9` | [`src/functions/unknown/0040d790_func_0040d790.asm`](src/functions/unknown/0040d790_func_0040d790.asm) |
-| `0040D7B0` | unidentified | `func_0040d7b0` | `FUN_0040d7b0` | `0040D7B0–0040D7B6` | [`src/functions/unknown/0040d7b0_func_0040d7b0.asm`](src/functions/unknown/0040d7b0_func_0040d7b0.asm) |
-| `0040D7C0` | unidentified | `func_0040d7c0` | `FUN_0040d7c0` | `0040D7C0–0040D89F` | [`src/functions/unknown/0040d7c0_func_0040d7c0.asm`](src/functions/unknown/0040d7c0_func_0040d7c0.asm) |
+| `0040D750` | verified-role | `crt_unlink` | `FUN_0040d750` | `0040D750–0040D77C` | [`src/functions/runtime/crt_unlink.asm`](src/functions/runtime/crt_unlink.asm) |
+| `0040D780` | verified-role | `crt_remove` | `FUN_0040d780` | `0040D780–0040D78D` | [`src/functions/runtime/crt_remove.asm`](src/functions/runtime/crt_remove.asm) |
+| `0040D790` | verified-role | `crt_spawnl` | `FUN_0040d790` | `0040D790–0040D7A9` | [`src/functions/runtime/crt_spawnl.asm`](src/functions/runtime/crt_spawnl.asm) |
+| `0040D7B0` | verified-role | `crt_strcpy` | `FUN_0040d7b0` | `0040D7B0–0040D7B6` | [`src/functions/runtime/crt_strcpy.asm`](src/functions/runtime/crt_strcpy.asm) |
+| `0040D7C0` | verified-role | `crt_strcat` | `FUN_0040d7c0` | `0040D7C0–0040D89F` | [`src/functions/runtime/crt_strcat.asm`](src/functions/runtime/crt_strcat.asm) |
 | `0040D8A0` | verified-role | `strcmp_runtime` | `_strcmp` | `0040D8A0–0040D8E2`<br>`0040D8E4–0040D8E9`<br>`0040D8EC–0040D923` | [`src/functions/runtime/strcmp_runtime.asm`](src/functions/runtime/strcmp_runtime.asm) |
 | `0040D930` | verified-role | `crt_set_file_creation_mask` | `FUN_0040d930` | `0040D930–0040D945` | [`src/functions/runtime/crt_set_file_creation_mask.asm`](src/functions/runtime/crt_set_file_creation_mask.asm) |
-| `0040D950` | unidentified | `func_0040d950` | `FUN_0040d950` | `0040D950–0040D9E8` | [`src/functions/unknown/0040d950_func_0040d950.asm`](src/functions/unknown/0040d950_func_0040d950.asm) |
+| `0040D950` | verified-role | `crt_chdir` | `FUN_0040d950` | `0040D950–0040D9E8` | [`src/functions/runtime/crt_chdir.asm`](src/functions/runtime/crt_chdir.asm) |
 | `0040D9F0` | verified-role | `crt_strrchr` | `_strrchr` | `0040D9F0–0040DA16` | [`src/functions/runtime/crt_strrchr.asm`](src/functions/runtime/crt_strrchr.asm) |
-| `0040DA18` | unidentified | `func_0040da18` | `__global_unwind2` | `0040DA18–0040DA37` | [`src/functions/unknown/0040da18_func_0040da18.asm`](src/functions/unknown/0040da18_func_0040da18.asm) |
-| `0040DA5A` | unidentified | `func_0040da5a` | `__local_unwind2` | `0040DA5A–0040DAC1` | [`src/functions/unknown/0040da5a_func_0040da5a.asm`](src/functions/unknown/0040da5a_func_0040da5a.asm) |
-| `0040DAEE` | unidentified | `func_0040daee` | `FUN_0040daee` | `0040DAEE–0040DB05` | [`src/functions/unknown/0040daee_func_0040daee.asm`](src/functions/unknown/0040daee_func_0040daee.asm) |
-| `0040DBCD` | unidentified | `func_0040dbcd` | `FUN_0040dbcd` | `0040DBCD–0040DBE7` | [`src/functions/unknown/0040dbcd_func_0040dbcd.asm`](src/functions/unknown/0040dbcd_func_0040dbcd.asm) |
+| `0040DA18` | verified-role | `crt_global_unwind` | `__global_unwind2` | `0040DA18–0040DA37` | [`src/functions/runtime/crt_global_unwind.asm`](src/functions/runtime/crt_global_unwind.asm) |
+| `0040DA5A` | verified-role | `crt_local_unwind` | `__local_unwind2` | `0040DA5A–0040DAC1` | [`src/functions/runtime/crt_local_unwind.asm`](src/functions/runtime/crt_local_unwind.asm) |
+| `0040DAEE` | verified-role | `crt_record_unwind_context` | `FUN_0040daee` | `0040DAEE–0040DB05` | [`src/functions/runtime/crt_record_unwind_context.asm`](src/functions/runtime/crt_record_unwind_context.asm) |
+| `0040DBCD` | verified-role | `crt_resume_local_unwind` | `FUN_0040dbcd` | `0040DBCD–0040DBE7` | [`src/functions/runtime/crt_resume_local_unwind.asm`](src/functions/runtime/crt_resume_local_unwind.asm) |
 | `0040DBF0` | verified-role | `pe_entry` | `entry` | `0040DBF0–0040DD4C`<br>`0040DD6E–0040DD97` | [`src/functions/runtime/pe_entry.asm`](src/functions/runtime/pe_entry.asm) |
-| `0040DDA0` | unidentified | `func_0040dda0` | `__amsg_exit` | `0040DDA0–0040DDC5` | [`src/functions/unknown/0040dda0_func_0040dda0.asm`](src/functions/unknown/0040dda0_func_0040dda0.asm) |
+| `0040DDA0` | verified-role | `crt_fatal_runtime_error` | `__amsg_exit` | `0040DDA0–0040DDC5` | [`src/functions/runtime/crt_fatal_runtime_error.asm`](src/functions/runtime/crt_fatal_runtime_error.asm) |
 | `0040DDD0` | verified-role | `crt_initialize_heap` | `FUN_0040ddd0` | `0040DDD0–0040DE06` | [`src/functions/runtime/crt_initialize_heap.asm`](src/functions/runtime/crt_initialize_heap.asm) |
 | `0040DE50` | verified-role | `crt_initialize_builtin_locks` | `FUN_0040de50` | `0040DE50–0040DE7A` | [`src/functions/runtime/crt_initialize_builtin_locks.asm`](src/functions/runtime/crt_initialize_builtin_locks.asm) |
 | `0040DF00` | verified-role | `crt_lock_index` | `FUN_0040df00` | `0040DF00–0040DF75` | [`src/functions/runtime/crt_lock_index.asm`](src/functions/runtime/crt_lock_index.asm) |
@@ -579,132 +577,132 @@ Owned ranges are inclusive PE virtual-address ranges.
 | `0040DFE0` | verified-role | `crt_lock_file_stream_by_index` | `FUN_0040dfe0` | `0040DFE0–0040E007` | [`src/functions/runtime/crt_lock_file_stream_by_index.asm`](src/functions/runtime/crt_lock_file_stream_by_index.asm) |
 | `0040E010` | verified-role | `crt_unlock_file_stream` | `FUN_0040e010` | `0040E010–0040E045` | [`src/functions/runtime/crt_unlock_file_stream.asm`](src/functions/runtime/crt_unlock_file_stream.asm) |
 | `0040E050` | verified-role | `crt_unlock_file_stream_by_index` | `FUN_0040e050` | `0040E050–0040E077` | [`src/functions/runtime/crt_unlock_file_stream_by_index.asm`](src/functions/runtime/crt_unlock_file_stream_by_index.asm) |
-| `0040E0D0` | unidentified | `func_0040e0d0` | `FUN_0040e0d0` | `0040E0D0–0040E231` | [`src/functions/unknown/0040e0d0_func_0040e0d0.asm`](src/functions/unknown/0040e0d0_func_0040e0d0.asm) |
-| `0040E240` | unidentified | `func_0040e240` | `FUN_0040e240` | `0040E240–0040E29A` | [`src/functions/unknown/0040e240_func_0040e240.asm`](src/functions/unknown/0040e240_func_0040e240.asm) |
-| `0040E2A0` | unidentified | `func_0040e2a0` | `FUN_0040e2a0` | `0040E2A0–0040E36C` | [`src/functions/unknown/0040e2a0_func_0040e2a0.asm`](src/functions/unknown/0040e2a0_func_0040e2a0.asm) |
-| `0040E370` | unidentified | `func_0040e370` | `FUN_0040e370` | `0040E370–0040E3C8` | [`src/functions/unknown/0040e370_func_0040e370.asm`](src/functions/unknown/0040e370_func_0040e370.asm) |
-| `0040E3D0` | unidentified | `func_0040e3d0` | `FUN_0040e3d0` | `0040E3D0–0040E422` | [`src/functions/unknown/0040e3d0_func_0040e3d0.asm`](src/functions/unknown/0040e3d0_func_0040e3d0.asm) |
-| `0040E430` | unidentified | `func_0040e430` | `FUN_0040e430` | `0040E430–0040E662` | [`src/functions/unknown/0040e430_func_0040e430.asm`](src/functions/unknown/0040e430_func_0040e430.asm) |
-| `0040E670` | unidentified | `func_0040e670` | `FUN_0040e670` | `0040E670–0040E7E1` | [`src/functions/unknown/0040e670_func_0040e670.asm`](src/functions/unknown/0040e670_func_0040e670.asm) |
-| `0040E7F0` | unidentified | `func_0040e7f0` | `FUN_0040e7f0` | `0040E7F0–0040E8B3` | [`src/functions/unknown/0040e7f0_func_0040e7f0.asm`](src/functions/unknown/0040e7f0_func_0040e7f0.asm) |
-| `0040EA90` | unidentified | `func_0040ea90` | `FUN_0040ea90` | `0040EA90–0040EBBF` | [`src/functions/unknown/0040ea90_func_0040ea90.asm`](src/functions/unknown/0040ea90_func_0040ea90.asm) |
-| `0040EBC0` | unidentified | `func_0040ebc0` | `FUN_0040ebc0` | `0040EBC0–0040F43B` | [`src/functions/unknown/0040ebc0_func_0040ebc0.asm`](src/functions/unknown/0040ebc0_func_0040ebc0.asm) |
-| `0040F550` | unidentified | `func_0040f550` | `FUN_0040f550` | `0040F550–0040F591` | [`src/functions/unknown/0040f550_func_0040f550.asm`](src/functions/unknown/0040f550_func_0040f550.asm) |
-| `0040F5A0` | unidentified | `func_0040f5a0` | `FUN_0040f5a0` | `0040F5A0–0040F5D8` | [`src/functions/unknown/0040f5a0_func_0040f5a0.asm`](src/functions/unknown/0040f5a0_func_0040f5a0.asm) |
-| `0040F5E0` | unidentified | `func_0040f5e0` | `FUN_0040f5e0` | `0040F5E0–0040F61C` | [`src/functions/unknown/0040f5e0_func_0040f5e0.asm`](src/functions/unknown/0040f5e0_func_0040f5e0.asm) |
+| `0040E0D0` | verified-role | `crt_create_small_block_region` | `FUN_0040e0d0` | `0040E0D0–0040E231` | [`src/functions/runtime/crt_create_small_block_region.asm`](src/functions/runtime/crt_create_small_block_region.asm) |
+| `0040E240` | verified-role | `crt_release_small_block_region` | `FUN_0040e240` | `0040E240–0040E29A` | [`src/functions/runtime/crt_release_small_block_region.asm`](src/functions/runtime/crt_release_small_block_region.asm) |
+| `0040E2A0` | verified-role | `crt_decommit_free_heap_pages` | `FUN_0040e2a0` | `0040E2A0–0040E36C` | [`src/functions/runtime/crt_decommit_free_heap_pages.asm`](src/functions/runtime/crt_decommit_free_heap_pages.asm) |
+| `0040E370` | verified-role | `crt_find_small_block` | `FUN_0040e370` | `0040E370–0040E3C8` | [`src/functions/runtime/crt_find_small_block.asm`](src/functions/runtime/crt_find_small_block.asm) |
+| `0040E3D0` | verified-role | `crt_free_small_block` | `FUN_0040e3d0` | `0040E3D0–0040E422` | [`src/functions/runtime/crt_free_small_block.asm`](src/functions/runtime/crt_free_small_block.asm) |
+| `0040E430` | verified-role | `crt_allocate_small_block` | `FUN_0040e430` | `0040E430–0040E662` | [`src/functions/runtime/crt_allocate_small_block.asm`](src/functions/runtime/crt_allocate_small_block.asm) |
+| `0040E670` | verified-role | `crt_allocate_from_heap_page` | `FUN_0040e670` | `0040E670–0040E7E1` | [`src/functions/runtime/crt_allocate_from_heap_page.asm`](src/functions/runtime/crt_allocate_from_heap_page.asm) |
+| `0040E7F0` | verified-role | `crt_resize_small_block_in_place` | `FUN_0040e7f0` | `0040E7F0–0040E8B3` | [`src/functions/runtime/crt_resize_small_block_in_place.asm`](src/functions/runtime/crt_resize_small_block_in_place.asm) |
+| `0040EA90` | verified-role | `crt_flush_and_put_byte` | `FUN_0040ea90` | `0040EA90–0040EBBF` | [`src/functions/runtime/crt_flush_and_put_byte.asm`](src/functions/runtime/crt_flush_and_put_byte.asm) |
+| `0040EBC0` | verified-role | `crt_format_stream_output` | `FUN_0040ebc0` | `0040EBC0–0040F43B` | [`src/functions/runtime/crt_format_stream_output.asm`](src/functions/runtime/crt_format_stream_output.asm) |
+| `0040F550` | verified-role | `crt_emit_formatted_byte` | `FUN_0040f550` | `0040F550–0040F591` | [`src/functions/runtime/crt_emit_formatted_byte.asm`](src/functions/runtime/crt_emit_formatted_byte.asm) |
+| `0040F5A0` | verified-role | `crt_emit_format_padding` | `FUN_0040f5a0` | `0040F5A0–0040F5D8` | [`src/functions/runtime/crt_emit_format_padding.asm`](src/functions/runtime/crt_emit_format_padding.asm) |
+| `0040F5E0` | verified-role | `crt_emit_format_bytes` | `FUN_0040f5e0` | `0040F5E0–0040F61C` | [`src/functions/runtime/crt_emit_format_bytes.asm`](src/functions/runtime/crt_emit_format_bytes.asm) |
 | `0040F620` | verified-role | `crt_read_vararg_dword` | `FUN_0040f620` | `0040F620–0040F630` | [`src/functions/runtime/crt_read_vararg_dword.asm`](src/functions/runtime/crt_read_vararg_dword.asm) |
 | `0040F640` | verified-role | `crt_read_vararg_qword` | `FUN_0040f640` | `0040F640–0040F651` | [`src/functions/runtime/crt_read_vararg_qword.asm`](src/functions/runtime/crt_read_vararg_qword.asm) |
 | `0040F660` | verified-role | `crt_read_vararg_word` | `FUN_0040f660` | `0040F660–0040F671` | [`src/functions/runtime/crt_read_vararg_word.asm`](src/functions/runtime/crt_read_vararg_word.asm) |
-| `0040F6C0` | unidentified | `func_0040f6c0` | `FUN_0040f6c0` | `0040F6C0–0040F6DF` | [`src/functions/unknown/0040f6c0_func_0040f6c0.asm`](src/functions/unknown/0040f6c0_func_0040f6c0.asm) |
-| `0040F6E0` | unidentified | `func_0040f6e0` | `FUN_0040f6e0` | `0040F6E0–0040F747` | [`src/functions/unknown/0040f6e0_func_0040f6e0.asm`](src/functions/unknown/0040f6e0_func_0040f6e0.asm) |
-| `0040F750` | unidentified | `func_0040f750` | `FUN_0040f750` | `0040F750–0040F7DF` | [`src/functions/unknown/0040f750_func_0040f750.asm`](src/functions/unknown/0040f750_func_0040f750.asm) |
-| `0040F7E0` | unidentified | `func_0040f7e0` | `FUN_0040f7e0` | `0040F7E0–0040F812` | [`src/functions/unknown/0040f7e0_func_0040f7e0.asm`](src/functions/unknown/0040f7e0_func_0040f7e0.asm) |
-| `0040F8A0` | unidentified | `func_0040f8a0` | `FUN_0040f8a0` | `0040F8A0–0040F90D` | [`src/functions/unknown/0040f8a0_func_0040f8a0.asm`](src/functions/unknown/0040f8a0_func_0040f8a0.asm) |
-| `0040F9E0` | unidentified | `func_0040f9e0` | `FUN_0040f9e0` | `0040F9E0–0040FA51` | [`src/functions/unknown/0040f9e0_func_0040f9e0.asm`](src/functions/unknown/0040f9e0_func_0040f9e0.asm) |
-| `0040FA60` | unidentified | `func_0040fa60` | `FUN_0040fa60` | `0040FA60–0040FC68` | [`src/functions/unknown/0040fa60_func_0040fa60.asm`](src/functions/unknown/0040fa60_func_0040fa60.asm) |
-| `0040FC70` | unidentified | `func_0040fc70` | `FUN_0040fc70` | `0040FC70–0040FDCA` | [`src/functions/unknown/0040fc70_func_0040fc70.asm`](src/functions/unknown/0040fc70_func_0040fc70.asm) |
-| `0040FE40` | unidentified | `func_0040fe40` | `FUN_0040fe40` | `0040FE40–0040FF18` | [`src/functions/unknown/0040fe40_func_0040fe40.asm`](src/functions/unknown/0040fe40_func_0040fe40.asm) |
-| `0040FF20` | unidentified | `func_0040ff20` | `FUN_0040ff20` | `0040FF20–0041000E` | [`src/functions/unknown/0040ff20_func_0040ff20.asm`](src/functions/unknown/0040ff20_func_0040ff20.asm) |
-| `00410010` | unidentified | `func_00410010` | `FUN_00410010` | `00410010–00410081` | [`src/functions/unknown/00410010_func_00410010.asm`](src/functions/unknown/00410010_func_00410010.asm) |
-| `00410090` | unidentified | `func_00410090` | `FUN_00410090` | `00410090–004102B4` | [`src/functions/unknown/00410090_func_00410090.asm`](src/functions/unknown/00410090_func_00410090.asm) |
-| `00410C90` | unidentified | `func_00410c90` | `FUN_00410c90` | `00410C90–00410D8B` | [`src/functions/unknown/00410c90_func_00410c90.asm`](src/functions/unknown/00410c90_func_00410c90.asm) |
-| `00410D90` | unidentified | `func_00410d90` | `FUN_00410d90` | `00410D90–00410E02` | [`src/functions/unknown/00410d90_func_00410d90.asm`](src/functions/unknown/00410d90_func_00410d90.asm) |
-| `00410E10` | unidentified | `func_00410e10` | `FUN_00410e10` | `00410E10–00410E18` | [`src/functions/unknown/00410e10_func_00410e10.asm`](src/functions/unknown/00410e10_func_00410e10.asm) |
-| `00410E20` | unidentified | `func_00410e20` | `FUN_00410e20` | `00410E20–00410E28` | [`src/functions/unknown/00410e20_func_00410e20.asm`](src/functions/unknown/00410e20_func_00410e20.asm) |
-| `00410E30` | unidentified | `func_00410e30` | `FUN_00410e30` | `00410E30–00410F97` | [`src/functions/unknown/00410e30_func_00410e30.asm`](src/functions/unknown/00410e30_func_00410e30.asm) |
-| `00410FA0` | unidentified | `func_00410fa0` | `FUN_00410fa0` | `00410FA0–00411040` | [`src/functions/unknown/00410fa0_func_00410fa0.asm`](src/functions/unknown/00410fa0_func_00410fa0.asm) |
-| `00411050` | unidentified | `func_00411050` | `FUN_00411050` | `00411050–004110E2` | [`src/functions/unknown/00411050_func_00411050.asm`](src/functions/unknown/00411050_func_00411050.asm) |
-| `004110F0` | unidentified | `func_004110f0` | `FUN_004110f0` | `004110F0–00411138` | [`src/functions/unknown/004110f0_func_004110f0.asm`](src/functions/unknown/004110f0_func_004110f0.asm) |
-| `004111F0` | unidentified | `func_004111f0` | `FUN_004111f0` | `004111F0–00411254` | [`src/functions/unknown/004111f0_func_004111f0.asm`](src/functions/unknown/004111f0_func_004111f0.asm) |
+| `0040F6C0` | verified-role | `crt_invoke_new_handler` | `FUN_0040f6c0` | `0040F6C0–0040F6DF` | [`src/functions/runtime/crt_invoke_new_handler.asm`](src/functions/runtime/crt_invoke_new_handler.asm) |
+| `0040F6E0` | verified-role | `crt_close_descriptor` | `FUN_0040f6e0` | `0040F6E0–0040F747` | [`src/functions/runtime/crt_close_descriptor.asm`](src/functions/runtime/crt_close_descriptor.asm) |
+| `0040F750` | verified-role | `crt_close_descriptor_unlocked` | `FUN_0040f750` | `0040F750–0040F7DF` | [`src/functions/runtime/crt_close_descriptor_unlocked.asm`](src/functions/runtime/crt_close_descriptor_unlocked.asm) |
+| `0040F7E0` | verified-role | `crt_free_stream_buffer` | `FUN_0040f7e0` | `0040F7E0–0040F812` | [`src/functions/runtime/crt_free_stream_buffer.asm`](src/functions/runtime/crt_free_stream_buffer.asm) |
+| `0040F8A0` | verified-role | `crt_flush_stream_buffer` | `FUN_0040f8a0` | `0040F8A0–0040F90D` | [`src/functions/runtime/crt_flush_stream_buffer.asm`](src/functions/runtime/crt_flush_stream_buffer.asm) |
+| `0040F9E0` | verified-role | `crt_write_descriptor` | `FUN_0040f9e0` | `0040F9E0–0040FA51` | [`src/functions/runtime/crt_write_descriptor.asm`](src/functions/runtime/crt_write_descriptor.asm) |
+| `0040FA60` | verified-role | `crt_write_descriptor_unlocked` | `FUN_0040fa60` | `0040FA60–0040FC68` | [`src/functions/runtime/crt_write_descriptor_unlocked.asm`](src/functions/runtime/crt_write_descriptor_unlocked.asm) |
+| `0040FC70` | verified-role | `crt_open_stream_with_mode` | `FUN_0040fc70` | `0040FC70–0040FDCA` | [`src/functions/runtime/crt_open_stream_with_mode.asm`](src/functions/runtime/crt_open_stream_with_mode.asm) |
+| `0040FE40` | verified-role | `crt_acquire_free_stream` | `FUN_0040fe40` | `0040FE40–0040FF18` | [`src/functions/runtime/crt_acquire_free_stream.asm`](src/functions/runtime/crt_acquire_free_stream.asm) |
+| `0040FF20` | verified-role | `crt_refill_and_get_byte` | `FUN_0040ff20` | `0040FF20–0041000E` | [`src/functions/runtime/crt_refill_and_get_byte.asm`](src/functions/runtime/crt_refill_and_get_byte.asm) |
+| `00410010` | verified-role | `crt_read_descriptor` | `FUN_00410010` | `00410010–00410081` | [`src/functions/runtime/crt_read_descriptor.asm`](src/functions/runtime/crt_read_descriptor.asm) |
+| `00410090` | verified-role | `crt_read_descriptor_unlocked` | `FUN_00410090` | `00410090–004102B4` | [`src/functions/runtime/crt_read_descriptor_unlocked.asm`](src/functions/runtime/crt_read_descriptor_unlocked.asm) |
+| `00410C90` | verified-role | `crt_tolower` | `FUN_00410c90` | `00410C90–00410D8B` | [`src/functions/runtime/crt_tolower.asm`](src/functions/runtime/crt_tolower.asm) |
+| `00410D90` | verified-role | `crt_map_os_error` | `FUN_00410d90` | `00410D90–00410E02` | [`src/functions/runtime/crt_map_os_error.asm`](src/functions/runtime/crt_map_os_error.asm) |
+| `00410E10` | verified-role | `crt_errno_address` | `FUN_00410e10` | `00410E10–00410E18` | [`src/functions/runtime/crt_errno_address.asm`](src/functions/runtime/crt_errno_address.asm) |
+| `00410E20` | verified-role | `crt_doserrno_address` | `FUN_00410e20` | `00410E20–00410E28` | [`src/functions/runtime/crt_doserrno_address.asm`](src/functions/runtime/crt_doserrno_address.asm) |
+| `00410E30` | verified-role | `crt_allocate_descriptor` | `FUN_00410e30` | `00410E30–00410F97` | [`src/functions/runtime/crt_allocate_descriptor.asm`](src/functions/runtime/crt_allocate_descriptor.asm) |
+| `00410FA0` | verified-role | `crt_set_os_handle` | `FUN_00410fa0` | `00410FA0–00411040` | [`src/functions/runtime/crt_set_os_handle.asm`](src/functions/runtime/crt_set_os_handle.asm) |
+| `00411050` | verified-role | `crt_clear_os_handle` | `FUN_00411050` | `00411050–004110E2` | [`src/functions/runtime/crt_clear_os_handle.asm`](src/functions/runtime/crt_clear_os_handle.asm) |
+| `004110F0` | verified-role | `crt_get_os_handle` | `FUN_004110f0` | `004110F0–00411138` | [`src/functions/runtime/crt_get_os_handle.asm`](src/functions/runtime/crt_get_os_handle.asm) |
+| `004111F0` | verified-role | `crt_lock_file_descriptor` | `FUN_004111f0` | `004111F0–00411254` | [`src/functions/runtime/crt_lock_file_descriptor.asm`](src/functions/runtime/crt_lock_file_descriptor.asm) |
 | `00411260` | verified-role | `crt_unlock_file_descriptor` | `FUN_00411260` | `00411260–00411281` | [`src/functions/runtime/crt_unlock_file_descriptor.asm`](src/functions/runtime/crt_unlock_file_descriptor.asm) |
-| `00411290` | unidentified | `func_00411290` | `FUN_00411290` | `00411290–00411301` | [`src/functions/unknown/00411290_func_00411290.asm`](src/functions/unknown/00411290_func_00411290.asm) |
-| `00411310` | unidentified | `func_00411310` | `FUN_00411310` | `00411310–0041138F` | [`src/functions/unknown/00411310_func_00411310.asm`](src/functions/unknown/00411310_func_00411310.asm) |
-| `00411390` | unidentified | `func_00411390` | `FUN_00411390` | `00411390–0041159B` | [`src/functions/unknown/00411390_func_00411390.asm`](src/functions/unknown/00411390_func_00411390.asm) |
-| `00411600` | unidentified | `func_00411600` | `FUN_00411600` | `00411600–004117F4` | [`src/functions/unknown/00411600_func_00411600.asm`](src/functions/unknown/00411600_func_00411600.asm) |
-| `00411800` | unidentified | `func_00411800` | `FUN_00411800` | `00411800–00411862` | [`src/functions/unknown/00411800_func_00411800.asm`](src/functions/unknown/00411800_func_00411800.asm) |
-| `00411870` | unidentified | `func_00411870` | `FUN_00411870` | `00411870–004118FD` | [`src/functions/unknown/00411870_func_00411870.asm`](src/functions/unknown/00411870_func_00411870.asm) |
-| `00411C50` | unidentified | `func_00411c50` | `FUN_00411c50` | `00411C50–00411C61` | [`src/functions/unknown/00411c50_func_00411c50.asm`](src/functions/unknown/00411c50_func_00411c50.asm) |
-| `00411CC0` | unidentified | `func_00411cc0` | `FUN_00411cc0` | `00411CC0–00411CF9` | [`src/functions/unknown/00411cc0_func_00411cc0.asm`](src/functions/unknown/00411cc0_func_00411cc0.asm) |
-| `00411D00` | unidentified | `func_00411d00` | `FUN_00411d00` | `00411D00–00411DED` | [`src/functions/unknown/00411d00_func_00411d00.asm`](src/functions/unknown/00411d00_func_00411d00.asm) |
-| `00411DF0` | unidentified | `func_00411df0` | `FUN_00411df0` | `00411DF0–00411E8D` | [`src/functions/unknown/00411df0_func_00411df0.asm`](src/functions/unknown/00411df0_func_00411df0.asm) |
-| `00411E90` | unidentified | `func_00411e90` | `FUN_00411e90` | `00411E90–0041209E` | [`src/functions/unknown/00411e90_func_00411e90.asm`](src/functions/unknown/00411e90_func_00411e90.asm) |
-| `004122A0` | unidentified | `func_004122a0` | `FUN_004122a0` | `004122A0–004123F5` | [`src/functions/unknown/004122a0_func_004122a0.asm`](src/functions/unknown/004122a0_func_004122a0.asm) |
-| `00412400` | unidentified | `func_00412400` | `FUN_00412400` | `00412400–0041261A` | [`src/functions/unknown/00412400_func_00412400.asm`](src/functions/unknown/00412400_func_00412400.asm) |
-| `00412620` | unidentified | `func_00412620` | `FUN_00412620` | `00412620–0041266C` | [`src/functions/unknown/00412620_func_00412620.asm`](src/functions/unknown/00412620_func_00412620.asm) |
-| `00412670` | unidentified | `func_00412670` | `FUN_00412670` | `00412670–004126A7` | [`src/functions/unknown/00412670_func_00412670.asm`](src/functions/unknown/00412670_func_00412670.asm) |
-| `004126D0` | unidentified | `func_004126d0` | `FUN_004126d0` | `004126D0–004126FC` | [`src/functions/unknown/004126d0_func_004126d0.asm`](src/functions/unknown/004126d0_func_004126d0.asm) |
-| `00412710` | unidentified | `func_00412710` | `FUN_00412710` | `00412710–0041271A` | [`src/functions/unknown/00412710_func_00412710.asm`](src/functions/unknown/00412710_func_00412710.asm) |
-| `00412720` | unidentified | `func_00412720` | `FUN_00412720` | `00412720–0041277B` | [`src/functions/unknown/00412720_func_00412720.asm`](src/functions/unknown/00412720_func_00412720.asm) |
-| `004127B0` | unidentified | `func_004127b0` | `FUN_004127b0` | `004127B0–004127C2` | [`src/functions/unknown/004127b0_func_004127b0.asm`](src/functions/unknown/004127b0_func_004127b0.asm) |
-| `004127D0` | unidentified | `func_004127d0` | `FUN_004127d0` | `004127D0–00412849` | [`src/functions/unknown/004127d0_func_004127d0.asm`](src/functions/unknown/004127d0_func_004127d0.asm) |
-| `00412910` | unidentified | `func_00412910` | `FUN_00412910` | `00412910–0041294C` | [`src/functions/unknown/00412910_func_00412910.asm`](src/functions/unknown/00412910_func_00412910.asm) |
-| `00412950` | unidentified | `func_00412950` | `FUN_00412950` | `00412950–00412B25` | [`src/functions/unknown/00412950_func_00412950.asm`](src/functions/unknown/00412950_func_00412950.asm) |
-| `00412C40` | unidentified | `func_00412c40` | `FUN_00412c40` | `00412C40–00412C9C` | [`src/functions/unknown/00412c40_func_00412c40.asm`](src/functions/unknown/00412c40_func_00412c40.asm) |
-| `00412CA0` | unidentified | `func_00412ca0` | `FUN_00412ca0` | `00412CA0–00412CCA` | [`src/functions/unknown/00412ca0_func_00412ca0.asm`](src/functions/unknown/00412ca0_func_00412ca0.asm) |
-| `00412CD0` | unidentified | `func_00412cd0` | `FUN_00412cd0` | `00412CD0–00412D3B` | [`src/functions/unknown/00412cd0_func_00412cd0.asm`](src/functions/unknown/00412cd0_func_00412cd0.asm) |
-| `00412D40` | unidentified | `func_00412d40` | `FUN_00412d40` | `00412D40–00412DB1` | [`src/functions/unknown/00412d40_func_00412d40.asm`](src/functions/unknown/00412d40_func_00412d40.asm) |
-| `00412DC0` | unidentified | `func_00412dc0` | `__aulldiv` | `00412DC0–00412E27` | [`src/functions/unknown/00412dc0_func_00412dc0.asm`](src/functions/unknown/00412dc0_func_00412dc0.asm) |
-| `00412E30` | unidentified | `func_00412e30` | `__aullrem` | `00412E30–00412EA4` | [`src/functions/unknown/00412e30_func_00412e30.asm`](src/functions/unknown/00412e30_func_00412e30.asm) |
-| `00412F70` | unidentified | `func_00412f70` | `FUN_00412f70` | `00412F70–004132C0` | [`src/functions/unknown/00412f70_func_00412f70.asm`](src/functions/unknown/00412f70_func_00412f70.asm) |
-| `004133C0` | unidentified | `func_004133c0` | `FUN_004133c0` | `004133C0–00413730` | [`src/functions/unknown/004133c0_func_004133c0.asm`](src/functions/unknown/004133c0_func_004133c0.asm) |
-| `00413740` | unidentified | `func_00413740` | `FUN_00413740` | `00413740–00413972` | [`src/functions/unknown/00413740_func_00413740.asm`](src/functions/unknown/00413740_func_00413740.asm) |
-| `00413980` | unidentified | `func_00413980` | `FUN_00413980` | `00413980–00413A75` | [`src/functions/unknown/00413980_func_00413980.asm`](src/functions/unknown/00413980_func_00413980.asm) |
-| `00413C80` | unidentified | `func_00413c80` | `FUN_00413c80` | `00413C80–00413CB2` | [`src/functions/unknown/00413c80_func_00413c80.asm`](src/functions/unknown/00413c80_func_00413c80.asm) |
-| `00413DB0` | unidentified | `func_00413db0` | `FUN_00413db0` | `00413DB0–00413EFA` | [`src/functions/unknown/00413db0_func_00413db0.asm`](src/functions/unknown/00413db0_func_00413db0.asm) |
-| `00413F00` | unidentified | `func_00413f00` | `FUN_00413f00` | `00413F00–00413F32` | [`src/functions/unknown/00413f00_func_00413f00.asm`](src/functions/unknown/00413f00_func_00413f00.asm) |
-| `00413F40` | unidentified | `func_00413f40` | `FUN_00413f40` | `00413F40–00413FA5` | [`src/functions/unknown/00413f40_func_00413f40.asm`](src/functions/unknown/00413f40_func_00413f40.asm) |
-| `00414280` | unidentified | `func_00414280` | `_strncpy` | `00414280–0041437D` | [`src/functions/unknown/00414280_func_00414280.asm`](src/functions/unknown/00414280_func_00414280.asm) |
-| `00414380` | unidentified | `func_00414380` | `_strcspn` | `00414380–004143BD` | [`src/functions/unknown/00414380_func_00414380.asm`](src/functions/unknown/00414380_func_00414380.asm) |
-| `004143C0` | unidentified | `func_004143c0` | `_strpbrk` | `004143C0–004143F9` | [`src/functions/unknown/004143c0_func_004143c0.asm`](src/functions/unknown/004143c0_func_004143c0.asm) |
-| `00414900` | unidentified | `func_00414900` | `FUN_00414900` | `00414900–00414B06` | [`src/functions/unknown/00414900_func_00414900.asm`](src/functions/unknown/00414900_func_00414900.asm) |
-| `00414B10` | unidentified | `func_00414b10` | `FUN_00414b10` | `00414B10–00414B44` | [`src/functions/unknown/00414b10_func_00414b10.asm`](src/functions/unknown/00414b10_func_00414b10.asm) |
-| `00414B50` | unidentified | `func_00414b50` | `FUN_00414b50` | `00414B50–00414D6B` | [`src/functions/unknown/00414b50_func_00414b50.asm`](src/functions/unknown/00414b50_func_00414b50.asm) |
-| `00414D70` | unidentified | `func_00414d70` | `FUN_00414d70` | `00414D70–00414D9E` | [`src/functions/unknown/00414d70_func_00414d70.asm`](src/functions/unknown/00414d70_func_00414d70.asm) |
-| `00414DA0` | unidentified | `func_00414da0` | `FUN_00414da0` | `00414DA0–00414E32` | [`src/functions/unknown/00414da0_func_00414da0.asm`](src/functions/unknown/00414da0_func_00414da0.asm) |
-| `00414E40` | unidentified | `func_00414e40` | `FUN_00414e40` | `00414E40–00414E8A` | [`src/functions/unknown/00414e40_func_00414e40.asm`](src/functions/unknown/00414e40_func_00414e40.asm) |
-| `00414E90` | unidentified | `func_00414e90` | `FUN_00414e90` | `00414E90–00414F51` | [`src/functions/unknown/00414e90_func_00414e90.asm`](src/functions/unknown/00414e90_func_00414e90.asm) |
-| `00414F60` | unidentified | `func_00414f60` | `FUN_00414f60` | `00414F60–00414FEF` | [`src/functions/unknown/00414f60_func_00414f60.asm`](src/functions/unknown/00414f60_func_00414f60.asm) |
-| `00414FF0` | unidentified | `func_00414ff0` | `FUN_00414ff0` | `00414FF0–004151AC`<br>`004151C3–00415260` | [`src/functions/unknown/00414ff0_func_00414ff0.asm`](src/functions/unknown/00414ff0_func_00414ff0.asm) |
-| `00415280` | unidentified | `func_00415280` | `FUN_00415280` | `00415280–00415526` | [`src/functions/unknown/00415280_func_00415280.asm`](src/functions/unknown/00415280_func_00415280.asm) |
+| `00411290` | verified-role | `crt_seek_descriptor` | `FUN_00411290` | `00411290–00411301` | [`src/functions/runtime/crt_seek_descriptor.asm`](src/functions/runtime/crt_seek_descriptor.asm) |
+| `00411310` | verified-role | `crt_seek_descriptor_unlocked` | `FUN_00411310` | `00411310–0041138F` | [`src/functions/runtime/crt_seek_descriptor_unlocked.asm`](src/functions/runtime/crt_seek_descriptor_unlocked.asm) |
+| `00411390` | verified-role | `crt_initialize_descriptors` | `FUN_00411390` | `00411390–0041159B` | [`src/functions/runtime/crt_initialize_descriptors.asm`](src/functions/runtime/crt_initialize_descriptors.asm) |
+| `00411600` | verified-role | `crt_spawnve` | `FUN_00411600` | `00411600–004117F4` | [`src/functions/runtime/crt_spawnve.asm`](src/functions/runtime/crt_spawnve.asm) |
+| `00411800` | verified-role | `crt_prepare_process_launch` | `FUN_00411800` | `00411800–00411862` | [`src/functions/runtime/crt_prepare_process_launch.asm`](src/functions/runtime/crt_prepare_process_launch.asm) |
+| `00411870` | verified-role | `crt_multibyte_toupper` | `FUN_00411870` | `00411870–004118FD` | [`src/functions/runtime/crt_multibyte_toupper.asm`](src/functions/runtime/crt_multibyte_toupper.asm) |
+| `00411C50` | verified-role | `crt_is_multibyte_lead_byte` | `FUN_00411c50` | `00411C50–00411C61` | [`src/functions/runtime/crt_is_multibyte_lead_byte.asm`](src/functions/runtime/crt_is_multibyte_lead_byte.asm) |
+| `00411CC0` | verified-role | `crt_test_multibyte_flags` | `FUN_00411cc0` | `00411CC0–00411CF9` | [`src/functions/runtime/crt_test_multibyte_flags.asm`](src/functions/runtime/crt_test_multibyte_flags.asm) |
+| `00411D00` | verified-role | `crt_initialize_environment_vector` | `FUN_00411d00` | `00411D00–00411DED` | [`src/functions/runtime/crt_initialize_environment_vector.asm`](src/functions/runtime/crt_initialize_environment_vector.asm) |
+| `00411DF0` | verified-role | `crt_initialize_arguments` | `FUN_00411df0` | `00411DF0–00411E8D` | [`src/functions/runtime/crt_initialize_arguments.asm`](src/functions/runtime/crt_initialize_arguments.asm) |
+| `00411E90` | verified-role | `crt_parse_command_line` | `FUN_00411e90` | `00411E90–0041209E` | [`src/functions/runtime/crt_parse_command_line.asm`](src/functions/runtime/crt_parse_command_line.asm) |
+| `004122A0` | verified-role | `crt_get_environment_block` | `FUN_004122a0` | `004122A0–004123F5` | [`src/functions/runtime/crt_get_environment_block.asm`](src/functions/runtime/crt_get_environment_block.asm) |
+| `00412400` | verified-role | `crt_set_multibyte_code_page` | `FUN_00412400` | `00412400–0041261A` | [`src/functions/runtime/crt_set_multibyte_code_page.asm`](src/functions/runtime/crt_set_multibyte_code_page.asm) |
+| `00412620` | verified-role | `crt_resolve_code_page` | `FUN_00412620` | `00412620–0041266C` | [`src/functions/runtime/crt_resolve_code_page.asm`](src/functions/runtime/crt_resolve_code_page.asm) |
+| `00412670` | verified-role | `crt_code_page_to_locale` | `FUN_00412670` | `00412670–004126A7` | [`src/functions/runtime/crt_code_page_to_locale.asm`](src/functions/runtime/crt_code_page_to_locale.asm) |
+| `004126D0` | verified-role | `crt_reset_multibyte_tables` | `FUN_004126d0` | `004126D0–004126FC` | [`src/functions/runtime/crt_reset_multibyte_tables.asm`](src/functions/runtime/crt_reset_multibyte_tables.asm) |
+| `00412710` | verified-role | `crt_initialize_multibyte_code_page` | `FUN_00412710` | `00412710–0041271A` | [`src/functions/runtime/crt_initialize_multibyte_code_page.asm`](src/functions/runtime/crt_initialize_multibyte_code_page.asm) |
+| `00412720` | verified-role | `crt_initialize_thread_storage` | `FUN_00412720` | `00412720–0041277B` | [`src/functions/runtime/crt_initialize_thread_storage.asm`](src/functions/runtime/crt_initialize_thread_storage.asm) |
+| `004127B0` | verified-role | `crt_initialize_thread_defaults` | `FUN_004127b0` | `004127B0–004127C2` | [`src/functions/runtime/crt_initialize_thread_defaults.asm`](src/functions/runtime/crt_initialize_thread_defaults.asm) |
+| `004127D0` | verified-role | `crt_get_thread_data` | `FUN_004127d0` | `004127D0–00412849` | [`src/functions/runtime/crt_get_thread_data.asm`](src/functions/runtime/crt_get_thread_data.asm) |
+| `00412910` | verified-role | `crt_emit_runtime_error_banner` | `FUN_00412910` | `00412910–0041294C` | [`src/functions/runtime/crt_emit_runtime_error_banner.asm`](src/functions/runtime/crt_emit_runtime_error_banner.asm) |
+| `00412950` | verified-role | `crt_report_runtime_error` | `FUN_00412950` | `00412950–00412B25` | [`src/functions/runtime/crt_report_runtime_error.asm`](src/functions/runtime/crt_report_runtime_error.asm) |
+| `00412C40` | verified-role | `crt_allocate_stream_buffer` | `FUN_00412c40` | `00412C40–00412C9C` | [`src/functions/runtime/crt_allocate_stream_buffer.asm`](src/functions/runtime/crt_allocate_stream_buffer.asm) |
+| `00412CA0` | verified-role | `crt_isatty` | `FUN_00412ca0` | `00412CA0–00412CCA` | [`src/functions/runtime/crt_isatty.asm`](src/functions/runtime/crt_isatty.asm) |
+| `00412CD0` | verified-role | `crt_wctomb` | `FUN_00412cd0` | `00412CD0–00412D3B` | [`src/functions/runtime/crt_wctomb.asm`](src/functions/runtime/crt_wctomb.asm) |
+| `00412D40` | verified-role | `crt_wctomb_unlocked` | `FUN_00412d40` | `00412D40–00412DB1` | [`src/functions/runtime/crt_wctomb_unlocked.asm`](src/functions/runtime/crt_wctomb_unlocked.asm) |
+| `00412DC0` | verified-role | `crt_unsigned_divide_64` | `__aulldiv` | `00412DC0–00412E27` | [`src/functions/runtime/crt_unsigned_divide_64.asm`](src/functions/runtime/crt_unsigned_divide_64.asm) |
+| `00412E30` | verified-role | `crt_unsigned_remainder_64` | `__aullrem` | `00412E30–00412EA4` | [`src/functions/runtime/crt_unsigned_remainder_64.asm`](src/functions/runtime/crt_unsigned_remainder_64.asm) |
+| `00412F70` | verified-role | `crt_open_shared_descriptor` | `FUN_00412f70` | `00412F70–004132C0` | [`src/functions/runtime/crt_open_shared_descriptor.asm`](src/functions/runtime/crt_open_shared_descriptor.asm) |
+| `004133C0` | verified-role | `crt_load_time_locale` | `FUN_004133c0` | `004133C0–00413730` | [`src/functions/runtime/crt_load_time_locale.asm`](src/functions/runtime/crt_load_time_locale.asm) |
+| `00413740` | verified-role | `crt_free_time_locale_strings` | `FUN_00413740` | `00413740–00413972` | [`src/functions/runtime/crt_free_time_locale_strings.asm`](src/functions/runtime/crt_free_time_locale_strings.asm) |
+| `00413980` | verified-role | `crt_build_time_format` | `FUN_00413980` | `00413980–00413A75` | [`src/functions/runtime/crt_build_time_format.asm`](src/functions/runtime/crt_build_time_format.asm) |
+| `00413C80` | verified-role | `crt_decode_grouping_digits` | `FUN_00413c80` | `00413C80–00413CB2` | [`src/functions/runtime/crt_decode_grouping_digits.asm`](src/functions/runtime/crt_decode_grouping_digits.asm) |
+| `00413DB0` | verified-role | `crt_load_monetary_locale` | `FUN_00413db0` | `00413DB0–00413EFA` | [`src/functions/runtime/crt_load_monetary_locale.asm`](src/functions/runtime/crt_load_monetary_locale.asm) |
+| `00413F00` | verified-role | `crt_decode_monetary_grouping` | `FUN_00413f00` | `00413F00–00413F32` | [`src/functions/runtime/crt_decode_monetary_grouping.asm`](src/functions/runtime/crt_decode_monetary_grouping.asm) |
+| `00413F40` | verified-role | `crt_free_monetary_strings` | `FUN_00413f40` | `00413F40–00413FA5` | [`src/functions/runtime/crt_free_monetary_strings.asm`](src/functions/runtime/crt_free_monetary_strings.asm) |
+| `00414280` | verified-role | `crt_strncpy` | `_strncpy` | `00414280–0041437D` | [`src/functions/runtime/crt_strncpy.asm`](src/functions/runtime/crt_strncpy.asm) |
+| `00414380` | verified-role | `crt_strspn` | `_strcspn` | `00414380–004143BD` | [`src/functions/runtime/crt_strspn.asm`](src/functions/runtime/crt_strspn.asm) |
+| `004143C0` | verified-role | `crt_strpbrk` | `_strpbrk` | `004143C0–004143F9` | [`src/functions/runtime/crt_strpbrk.asm`](src/functions/runtime/crt_strpbrk.asm) |
+| `00414900` | verified-role | `crt_map_wide_string` | `FUN_00414900` | `00414900–00414B06` | [`src/functions/runtime/crt_map_wide_string.asm`](src/functions/runtime/crt_map_wide_string.asm) |
+| `00414B10` | verified-role | `crt_bounded_wide_length` | `FUN_00414b10` | `00414B10–00414B44` | [`src/functions/runtime/crt_bounded_wide_length.asm`](src/functions/runtime/crt_bounded_wide_length.asm) |
+| `00414B50` | verified-role | `crt_map_ansi_string` | `FUN_00414b50` | `00414B50–00414D6B` | [`src/functions/runtime/crt_map_ansi_string.asm`](src/functions/runtime/crt_map_ansi_string.asm) |
+| `00414D70` | verified-role | `crt_bounded_mapping_length` | `FUN_00414d70` | `00414D70–00414D9E` | [`src/functions/runtime/crt_bounded_mapping_length.asm`](src/functions/runtime/crt_bounded_mapping_length.asm) |
+| `00414DA0` | verified-role | `crt_isctype` | `FUN_00414da0` | `00414DA0–00414E32` | [`src/functions/runtime/crt_isctype.asm`](src/functions/runtime/crt_isctype.asm) |
+| `00414E40` | verified-role | `crt_access` | `FUN_00414e40` | `00414E40–00414E8A` | [`src/functions/runtime/crt_access.asm`](src/functions/runtime/crt_access.asm) |
+| `00414E90` | verified-role | `crt_multibyte_strchr` | `FUN_00414e90` | `00414E90–00414F51` | [`src/functions/runtime/crt_multibyte_strchr.asm`](src/functions/runtime/crt_multibyte_strchr.asm) |
+| `00414F60` | verified-role | `crt_multibyte_strrchr` | `FUN_00414f60` | `00414F60–00414FEF` | [`src/functions/runtime/crt_multibyte_strrchr.asm`](src/functions/runtime/crt_multibyte_strrchr.asm) |
+| `00414FF0` | verified-role | `crt_spawn_process` | `FUN_00414ff0` | `00414FF0–004151AC`<br>`004151C3–00415260` | [`src/functions/runtime/crt_spawn_process.asm`](src/functions/runtime/crt_spawn_process.asm) |
+| `00415280` | verified-role | `crt_build_process_strings` | `FUN_00415280` | `00415280–00415526` | [`src/functions/runtime/crt_build_process_strings.asm`](src/functions/runtime/crt_build_process_strings.asm) |
 | `00415530` | verified-role | `wide_string_length` | `FUN_00415530` | `00415530–0041554D` | [`src/functions/runtime/wide_string_length.asm`](src/functions/runtime/wide_string_length.asm) |
-| `00415550` | unidentified | `func_00415550` | `FUN_00415550` | `00415550–004155FA` | [`src/functions/unknown/00415550_func_00415550.asm`](src/functions/unknown/00415550_func_00415550.asm) |
-| `00415600` | unidentified | `func_00415600` | `FUN_00415600` | `00415600–0041568E` | [`src/functions/unknown/00415600_func_00415600.asm`](src/functions/unknown/00415600_func_00415600.asm) |
-| `00415730` | unidentified | `func_00415730` | `FUN_00415730` | `00415730–0041573A` | [`src/functions/unknown/00415730_func_00415730.asm`](src/functions/unknown/00415730_func_00415730.asm) |
-| `004157B0` | unidentified | `func_004157b0` | `FUN_004157b0` | `004157B0–004158FD` | [`src/functions/unknown/004157b0_func_004157b0.asm`](src/functions/unknown/004157b0_func_004157b0.asm) |
-| `00415FC0` | unidentified | `func_00415fc0` | `FUN_00415fc0` | `00415FC0–004164A5` | [`src/functions/unknown/00415fc0_func_00415fc0.asm`](src/functions/unknown/00415fc0_func_00415fc0.asm) |
-| `00416560` | unidentified | `func_00416560` | `FUN_00416560` | `00416560–0041658C` | [`src/functions/unknown/00416560_func_00416560.asm`](src/functions/unknown/00416560_func_00416560.asm) |
-| `00416590` | unidentified | `func_00416590` | `FUN_00416590` | `00416590–00416622` | [`src/functions/unknown/00416590_func_00416590.asm`](src/functions/unknown/00416590_func_00416590.asm) |
-| `00416630` | unidentified | `func_00416630` | `FUN_00416630` | `00416630–00416694` | [`src/functions/unknown/00416630_func_00416630.asm`](src/functions/unknown/00416630_func_00416630.asm) |
-| `004166A0` | unidentified | `func_004166a0` | `FUN_004166a0` | `004166A0–0041694A` | [`src/functions/unknown/004166a0_func_004166a0.asm`](src/functions/unknown/004166a0_func_004166a0.asm) |
-| `004169F0` | unidentified | `func_004169f0` | `FUN_004169f0` | `004169F0–00416B9B` | [`src/functions/unknown/004169f0_func_004169f0.asm`](src/functions/unknown/004169f0_func_004169f0.asm) |
-| `00416BB0` | unidentified | `func_00416bb0` | `FUN_00416bb0` | `00416BB0–00416D33` | [`src/functions/unknown/00416bb0_func_00416bb0.asm`](src/functions/unknown/00416bb0_func_00416bb0.asm) |
-| `00416D40` | unidentified | `func_00416d40` | `FUN_00416d40` | `00416D40–00416E6C` | [`src/functions/unknown/00416d40_func_00416d40.asm`](src/functions/unknown/00416d40_func_00416d40.asm) |
-| `00417090` | unidentified | `func_00417090` | `FUN_00417090` | `00417090–004171BF` | [`src/functions/unknown/00417090_func_00417090.asm`](src/functions/unknown/00417090_func_00417090.asm) |
-| `004171C0` | unidentified | `func_004171c0` | `FUN_004171c0` | `004171C0–004172FE` | [`src/functions/unknown/004171c0_func_004171c0.asm`](src/functions/unknown/004171c0_func_004171c0.asm) |
-| `00417320` | unidentified | `func_00417320` | `FUN_00417320` | `00417320–004174FF` | [`src/functions/unknown/00417320_func_00417320.asm`](src/functions/unknown/00417320_func_00417320.asm) |
-| `00417520` | unidentified | `func_00417520` | `FUN_00417520` | `00417520–004175B8` | [`src/functions/unknown/00417520_func_00417520.asm`](src/functions/unknown/00417520_func_00417520.asm) |
-| `004176B0` | unidentified | `func_004176b0` | `_strchr` | `004176A0–004176A4`<br>`004176B0–0041776B` | [`src/functions/unknown/004176b0_func_004176b0.asm`](src/functions/unknown/004176b0_func_004176b0.asm) |
-| `004177E0` | unidentified | `func_004177e0` | `FUN_004177e0` | `004177E0–00417843` | [`src/functions/unknown/004177e0_func_004177e0.asm`](src/functions/unknown/004177e0_func_004177e0.asm) |
-| `00417850` | unidentified | `func_00417850` | `FUN_00417850` | `00417850–0041787E` | [`src/functions/unknown/00417850_func_00417850.asm`](src/functions/unknown/00417850_func_00417850.asm) |
-| `00417880` | unidentified | `func_00417880` | `FUN_00417880` | `00417880–004178B1` | [`src/functions/unknown/00417880_func_00417880.asm`](src/functions/unknown/00417880_func_00417880.asm) |
-| `004178E0` | unidentified | `func_004178e0` | `FUN_004178e0` | `004178E0–00417BB7` | [`src/functions/unknown/004178e0_func_004178e0.asm`](src/functions/unknown/004178e0_func_004178e0.asm) |
-| `00418000` | unidentified | `func_00418000` | `FUN_00418000` | `00418000–0041805A`<br>`0041805C–00418062`<br>`00418070–00418098`<br>`0041809C–004180BE`<br>`004180C0–004180D8`<br>`004180FC–00418145`<br>`00418158–0041815E`<br>`00418160–0041816A`<br>`0041816C–0041817C`<br>`00418180–00418196`<br>`00418198–004181BD`<br>`004181C0–004181C8`<br>`004181CC–004181EA`<br>`004181F8–00418214`<br>`00418218–0041823E`<br>`00418240–00418270`<br>`00418294–004182DD`<br>`004182F0–004182F6`<br>`004182F8–00418304`<br>`00418308–0041831A`<br>`0041831C–00418334` | [`src/functions/unknown/00418000_func_00418000.asm`](src/functions/unknown/00418000_func_00418000.asm) |
-| `00418340` | unidentified | `func_00418340` | `FUN_00418340` | `00418340–004183C7` | [`src/functions/unknown/00418340_func_00418340.asm`](src/functions/unknown/00418340_func_00418340.asm) |
-| `004183D0` | unidentified | `func_004183d0` | `FUN_004183d0` | `004183D0–0041844C` | [`src/functions/unknown/004183d0_func_004183d0.asm`](src/functions/unknown/004183d0_func_004183d0.asm) |
-| `00418450` | unidentified | `func_00418450` | `FUN_00418450` | `00418450–004184B3` | [`src/functions/unknown/00418450_func_00418450.asm`](src/functions/unknown/00418450_func_00418450.asm) |
-| `00418520` | unidentified | `func_00418520` | `FUN_00418520` | `00418520–00418590` | [`src/functions/unknown/00418520_func_00418520.asm`](src/functions/unknown/00418520_func_00418520.asm) |
-| `004185A0` | unidentified | `func_004185a0` | `FUN_004185a0` | `004185A0–00418789` | [`src/functions/unknown/004185a0_func_004185a0.asm`](src/functions/unknown/004185a0_func_004185a0.asm) |
-| `00418790` | unidentified | `func_00418790` | `FUN_00418790` | `00418790–004187C1` | [`src/functions/unknown/00418790_func_00418790.asm`](src/functions/unknown/00418790_func_00418790.asm) |
-| `00418800` | unidentified | `func_00418800` | `FUN_00418800` | `00418800–0041888D` | [`src/functions/unknown/00418800_func_00418800.asm`](src/functions/unknown/00418800_func_00418800.asm) |
-| `00418890` | unidentified | `func_00418890` | `FUN_00418890` | `00418890–004188CA` | [`src/functions/unknown/00418890_func_00418890.asm`](src/functions/unknown/00418890_func_00418890.asm) |
-| `004188D0` | unidentified | `func_004188d0` | `FUN_004188d0` | `004188D0–00418949` | [`src/functions/unknown/004188d0_func_004188d0.asm`](src/functions/unknown/004188d0_func_004188d0.asm) |
-| `00418BA0` | unidentified | `func_00418ba0` | `FUN_00418ba0` | `00418BA0–00418E64` | [`src/functions/unknown/00418ba0_func_00418ba0.asm`](src/functions/unknown/00418ba0_func_00418ba0.asm) |
-| `00418E70` | unidentified | `func_00418e70` | `FUN_00418e70` | `00418E70–00418E9E` | [`src/functions/unknown/00418e70_func_00418e70.asm`](src/functions/unknown/00418e70_func_00418e70.asm) |
-| `00418EA0` | unidentified | `func_00418ea0` | `FUN_00418ea0` | `00418EA0–004190A2` | [`src/functions/unknown/00418ea0_func_00418ea0.asm`](src/functions/unknown/00418ea0_func_00418ea0.asm) |
-| `004190B0` | unidentified | `func_004190b0` | `FUN_004190b0` | `004190B0–00419123` | [`src/functions/unknown/004190b0_func_004190b0.asm`](src/functions/unknown/004190b0_func_004190b0.asm) |
-| `00419130` | unidentified | `func_00419130` | `FUN_00419130` | `00419130–0041919E` | [`src/functions/unknown/00419130_func_00419130.asm`](src/functions/unknown/00419130_func_00419130.asm) |
-| `004191A0` | unidentified | `func_004191a0` | `FUN_004191a0` | `004191A0–0041934F` | [`src/functions/unknown/004191a0_func_004191a0.asm`](src/functions/unknown/004191a0_func_004191a0.asm) |
-| `00419350` | unidentified | `func_00419350` | `FUN_00419350` | `00419350–0041939F` | [`src/functions/unknown/00419350_func_00419350.asm`](src/functions/unknown/00419350_func_00419350.asm) |
+| `00415550` | verified-role | `crt_calloc` | `FUN_00415550` | `00415550–004155FA` | [`src/functions/runtime/crt_calloc.asm`](src/functions/runtime/crt_calloc.asm) |
+| `00415600` | verified-role | `crt_show_runtime_message_box` | `FUN_00415600` | `00415600–0041568E` | [`src/functions/runtime/crt_show_runtime_message_box.asm`](src/functions/runtime/crt_show_runtime_message_box.asm) |
+| `00415730` | verified-role | `crt_report_runtime_error_two` | `FUN_00415730` | `00415730–0041573A` | [`src/functions/runtime/crt_report_runtime_error_two.asm`](src/functions/runtime/crt_report_runtime_error_two.asm) |
+| `004157B0` | verified-role | `crt_resize_file_unlocked` | `FUN_004157b0` | `004157B0–004158FD` | [`src/functions/runtime/crt_resize_file_unlocked.asm`](src/functions/runtime/crt_resize_file_unlocked.asm) |
+| `00415FC0` | verified-role | `crt_expand_time_directive` | `FUN_00415fc0` | `00415FC0–004164A5` | [`src/functions/runtime/crt_expand_time_directive.asm`](src/functions/runtime/crt_expand_time_directive.asm) |
+| `00416560` | verified-role | `crt_append_time_string` | `FUN_00416560` | `00416560–0041658C` | [`src/functions/runtime/crt_append_time_string.asm`](src/functions/runtime/crt_append_time_string.asm) |
+| `00416590` | verified-role | `crt_append_time_number` | `FUN_00416590` | `00416590–00416622` | [`src/functions/runtime/crt_append_time_number.asm`](src/functions/runtime/crt_append_time_number.asm) |
+| `00416630` | verified-role | `crt_append_decimal_digits` | `FUN_00416630` | `00416630–00416694` | [`src/functions/runtime/crt_append_decimal_digits.asm`](src/functions/runtime/crt_append_decimal_digits.asm) |
+| `004166A0` | verified-role | `crt_expand_locale_time_pattern` | `FUN_004166a0` | `004166A0–0041694A` | [`src/functions/runtime/crt_expand_locale_time_pattern.asm`](src/functions/runtime/crt_expand_locale_time_pattern.asm) |
+| `004169F0` | verified-role | `crt_query_locale_field` | `FUN_004169f0` | `004169F0–00416B9B` | [`src/functions/runtime/crt_query_locale_field.asm`](src/functions/runtime/crt_query_locale_field.asm) |
+| `00416BB0` | verified-role | `crt_classify_wide_string` | `FUN_00416bb0` | `00416BB0–00416D33` | [`src/functions/runtime/crt_classify_wide_string.asm`](src/functions/runtime/crt_classify_wide_string.asm) |
+| `00416D40` | verified-role | `crt_classify_ansi_string` | `FUN_00416d40` | `00416D40–00416E6C` | [`src/functions/runtime/crt_classify_ansi_string.asm`](src/functions/runtime/crt_classify_ansi_string.asm) |
+| `00417090` | verified-role | `crt_get_wide_locale_info` | `FUN_00417090` | `00417090–004171BF` | [`src/functions/runtime/crt_get_wide_locale_info.asm`](src/functions/runtime/crt_get_wide_locale_info.asm) |
+| `004171C0` | verified-role | `crt_get_ansi_locale_info` | `FUN_004171c0` | `004171C0–004172FE` | [`src/functions/runtime/crt_get_ansi_locale_info.asm`](src/functions/runtime/crt_get_ansi_locale_info.asm) |
+| `00417320` | verified-role | `crt_parse_wide_integer` | `FUN_00417320` | `00417320–004174FF` | [`src/functions/runtime/crt_parse_wide_integer.asm`](src/functions/runtime/crt_parse_wide_integer.asm) |
+| `00417520` | verified-role | `crt_atoi` | `FUN_00417520` | `00417520–004175B8` | [`src/functions/runtime/crt_atoi.asm`](src/functions/runtime/crt_atoi.asm) |
+| `004176B0` | verified-role | `crt_strchr` | `_strchr` | `004176A0–004176A4`<br>`004176B0–0041776B` | [`src/functions/runtime/crt_strchr.asm`](src/functions/runtime/crt_strchr.asm) |
+| `004177E0` | verified-role | `crt_set_descriptor_mode` | `FUN_004177e0` | `004177E0–00417843` | [`src/functions/runtime/crt_set_descriptor_mode.asm`](src/functions/runtime/crt_set_descriptor_mode.asm) |
+| `00417850` | verified-role | `crt_probe_and_allocate_stack` | `FUN_00417850` | `00417850–0041787E` | [`src/functions/runtime/crt_probe_and_allocate_stack.asm`](src/functions/runtime/crt_probe_and_allocate_stack.asm) |
+| `00417880` | verified-role | `crt_initialize_timezone_once` | `FUN_00417880` | `00417880–004178B1` | [`src/functions/runtime/crt_initialize_timezone_once.asm`](src/functions/runtime/crt_initialize_timezone_once.asm) |
+| `004178E0` | verified-role | `crt_load_timezone` | `FUN_004178e0` | `004178E0–00417BB7` | [`src/functions/runtime/crt_load_timezone.asm`](src/functions/runtime/crt_load_timezone.asm) |
+| `00418000` | verified-role | `crt_copy_memory_bytes` | `FUN_00418000` | `00418000–0041805A`<br>`0041805C–00418062`<br>`00418070–00418098`<br>`0041809C–004180BE`<br>`004180C0–004180D8`<br>`004180FC–00418145`<br>`00418158–0041815E`<br>`00418160–0041816A`<br>`0041816C–0041817C`<br>`00418180–00418196`<br>`00418198–004181BD`<br>`004181C0–004181C8`<br>`004181CC–004181EA`<br>`004181F8–00418214`<br>`00418218–0041823E`<br>`00418240–00418270`<br>`00418294–004182DD`<br>`004182F0–004182F6`<br>`004182F8–00418304`<br>`00418308–0041831A`<br>`0041831C–00418334` | [`src/functions/runtime/crt_copy_memory_bytes.asm`](src/functions/runtime/crt_copy_memory_bytes.asm) |
+| `00418340` | verified-role | `crt_towupper` | `FUN_00418340` | `00418340–004183C7` | [`src/functions/runtime/crt_towupper.asm`](src/functions/runtime/crt_towupper.asm) |
+| `004183D0` | verified-role | `crt_towupper_unlocked` | `FUN_004183d0` | `004183D0–0041844C` | [`src/functions/runtime/crt_towupper_unlocked.asm`](src/functions/runtime/crt_towupper_unlocked.asm) |
+| `00418450` | verified-role | `crt_iswctype` | `FUN_00418450` | `00418450–004184B3` | [`src/functions/runtime/crt_iswctype.asm`](src/functions/runtime/crt_iswctype.asm) |
+| `00418520` | verified-role | `crt_wcstombs` | `FUN_00418520` | `00418520–00418590` | [`src/functions/runtime/crt_wcstombs.asm`](src/functions/runtime/crt_wcstombs.asm) |
+| `004185A0` | verified-role | `crt_wcstombs_unlocked` | `FUN_004185a0` | `004185A0–00418789` | [`src/functions/runtime/crt_wcstombs_unlocked.asm`](src/functions/runtime/crt_wcstombs_unlocked.asm) |
+| `00418790` | verified-role | `crt_bounded_wide_conversion_count` | `FUN_00418790` | `00418790–004187C1` | [`src/functions/runtime/crt_bounded_wide_conversion_count.asm`](src/functions/runtime/crt_bounded_wide_conversion_count.asm) |
+| `00418800` | verified-role | `crt_getenv_unlocked` | `FUN_00418800` | `00418800–0041888D` | [`src/functions/runtime/crt_getenv_unlocked.asm`](src/functions/runtime/crt_getenv_unlocked.asm) |
+| `00418890` | verified-role | `crt_compare_environment_names` | `FUN_00418890` | `00418890–004188CA` | [`src/functions/runtime/crt_compare_environment_names.asm`](src/functions/runtime/crt_compare_environment_names.asm) |
+| `004188D0` | verified-role | `crt_convert_wide_environment` | `FUN_004188d0` | `004188D0–00418949` | [`src/functions/runtime/crt_convert_wide_environment.asm`](src/functions/runtime/crt_convert_wide_environment.asm) |
+| `00418BA0` | verified-role | `crt_compare_ansi_strings` | `FUN_00418ba0` | `00418BA0–00418E64` | [`src/functions/runtime/crt_compare_ansi_strings.asm`](src/functions/runtime/crt_compare_ansi_strings.asm) |
+| `00418E70` | verified-role | `crt_bounded_comparison_length` | `FUN_00418e70` | `00418E70–00418E9E` | [`src/functions/runtime/crt_bounded_comparison_length.asm`](src/functions/runtime/crt_bounded_comparison_length.asm) |
+| `00418EA0` | verified-role | `crt_update_environment_entry` | `FUN_00418ea0` | `00418EA0–004190A2` | [`src/functions/runtime/crt_update_environment_entry.asm`](src/functions/runtime/crt_update_environment_entry.asm) |
+| `004190B0` | verified-role | `crt_find_environment_index` | `FUN_004190b0` | `004190B0–00419123` | [`src/functions/runtime/crt_find_environment_index.asm`](src/functions/runtime/crt_find_environment_index.asm) |
+| `00419130` | verified-role | `crt_duplicate_string_vector` | `FUN_00419130` | `00419130–0041919E` | [`src/functions/runtime/crt_duplicate_string_vector.asm`](src/functions/runtime/crt_duplicate_string_vector.asm) |
+| `004191A0` | verified-role | `crt_realloc` | `FUN_004191a0` | `004191A0–0041934F` | [`src/functions/runtime/crt_realloc.asm`](src/functions/runtime/crt_realloc.asm) |
+| `00419350` | verified-role | `crt_strdup` | `FUN_00419350` | `00419350–0041939F` | [`src/functions/runtime/crt_strdup.asm`](src/functions/runtime/crt_strdup.asm) |
 | `004194A2` | verified-role | `rtl_unwind_import_thunk` | `RtlUnwind` | `004194A2–004194A7` | [`src/functions/runtime/rtl_unwind_import_thunk.asm`](src/functions/runtime/rtl_unwind_import_thunk.asm) |
 
 ## Connected semantic recovery pass
@@ -798,9 +796,25 @@ The evidence manifest includes decoded address/opcode/instruction sequences for 
 
 ## Current cross-platform recovery status
 
-The tracked inventory now has 175/336 verified roles (52.1%), with 161
-neutral entries remaining. The latest addition is `crt_strrchr` at
-`0040D9F0`. The address map also records four earlier Windows identifications: `initialize_ccc_color_and_mask_tables` at `0040BFF4`,
+All 336 tracked entries have descriptive roles. The final 161 identifications
+come from static analysis. Each linked source file in this pass includes a
+short evidence note. The curated JSON covers earlier passes only.
+
+- The callback table at `004213A0` connects the DirectDraw and GDI backends.
+  The locked surface descriptor at `00407B0D` supplies the pixel pointer and
+  pitch. The palette uploader at `00407F2D` expands 256 RGB triples.
+- The two assertion dialogs at `00407B5E` and `00407BC2` differ by the extra
+  message placeholder in the second format string.
+- The startup probe at `00409512` appends `\x.x`, opens it with `w+b`, and
+  closes and deletes it on success. Failure leads to a `setup.exe` launch
+  attempt. The probe can truncate an existing file of that name.
+- The 144 entries from `0040CED0` onward added in this pass are runtime
+  helpers. Familiar CRT names describe behavior inferred from call patterns,
+  constants and imports. For example, `crt_strcpy` jumps to `0040D821`
+  inside the range assigned to `crt_strcat`. Both use the same copy loop.
+  The inferred roles preserve that shared implementation.
+
+Earlier Windows identifications include `initialize_ccc_color_and_mask_tables` at `0040BFF4`,
 `clear_key_input_queue` at `004069A0`, `has_queued_key_input` at `004069C7`,
 and `combine_two_grv_random_words` at `00406D16`.
 

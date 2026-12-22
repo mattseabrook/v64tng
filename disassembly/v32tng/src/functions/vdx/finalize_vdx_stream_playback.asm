@@ -5,7 +5,7 @@
 ; audio/player resources; analyzer boundary is retained.
 ; Generated losslessly; preserve byte identity after edits.
 
-%macro emit_func_0040c6a5_part_00 0
+%macro emit_finalize_vdx_stream_playback_part_00 0
     %%fragment_start:
 finalize_vdx_stream_playback:
     %%insn_0040c6a5:

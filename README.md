@@ -500,6 +500,8 @@ are rejected rather than silently treated as extraction.
 
 ### Companion toolkit
 
+Use [grooviev1](grooviev1/README.md#xmi-sequences) to list, select, preview or export multiple XMI sequences.
+
 [Groovie's README](grooviev1/README.md) covers equivalent short/long argument
 names, Windows/Linux/macOS builds, indexed media, archives, fonts, GRV scripts
 and MacBinary resources.
@@ -2009,81 +2011,24 @@ XMI files are stored in `XMI.GJD` and indexed by `XMI.RL`. The RL file maps song
 
 ### XMI to MIDI Conversion
 
-The engine's `xmiConverter` function performs a complete XMI-to-MIDI conversion in memory before playback. This conversion process is complex and handles several XMI-specific features:
+Playback and export use [XMI2MID](https://github.com/mattseabrook/XMI2MID)
+through [the upstream header](include/xmi2mid.hpp) (Git blob
+`e2fe37764b8700b62e723aba852b5d6eb8256bfb`). The game uses sequence zero.
+The preload path maps XMI.GJD once and checks each XMI.RL range before conversion.
 
 #### XMI File Structure
 
-An XMI file begins with several header chunks:
-1. **TIMB Chunk**: Contains timbre/instrument bank information (skipped after reading length)
-2. **RBRN Chunk** (optional): Branch information for interactive music (skipped if present)
-3. **EVNT Chunk**: The core event data containing note and control information
-
-The converter skips directly to the EVNT chunk, which contains the musical event data that needs translation to MIDI.
+The converter scans standalone FORM XMID chunks and sequences inside CAT XMID.
+It recognizes TIMB and RBRN metadata and reads musical events from EVNT.
 
 #### Key Differences Between XMI and MIDI
 
-**Note Duration Encoding:**
-- **MIDI**: Uses separate Note On and Note Off events with delta times between them
-- **XMI**: Embeds duration directly in the Note On event as a variable-length value immediately following the note parameters
-- The converter must extract these durations and schedule corresponding Note Off events
-
-**Timing Format:**
-- **XMI**: Uses a fixed timebase of 120 ticks per beat
-- **MIDI**: Supports arbitrary timebase values (the converter uses 960 ticks per beat for higher precision)
-- All delta times must be scaled proportionally when converting
-
-**Delta Time Representation:**
-- **XMI**: Adds consecutive delay bytes below `0x80`. The next byte at or above `0x80` is the event status, so `7F FF 2F 00` encodes a 127-tick delay followed by the end-of-track event.
-- **MIDI**: Uses variable-length quantity (VLQ) encoding where the MSB indicates continuation
-
-#### Conversion Algorithm
-
-The conversion process operates in two passes:
-
-**Pass 1: XMI Event Decoding**
-
-The decoder maintains a priority queue of pending Note Off events sorted by delta time:
-
-1. **Read Delta Times**: Sum XMI delay bytes up to the next event status
-2. **Process Pending Note Offs**: Before each new event, emit any Note Off events whose delta time has expired
-3. **Parse MIDI Event Types**:
-   - `0x90` (Note On): Extract note, velocity, and **duration**, schedule a Note Off event
-   - `0x80` (Note Off): Copy directly (rare in XMI)
-   - `0xA0-0xE0`: Standard MIDI events (pressure, control change, program change, pitch bend)
-   - `0xFF`: Meta events (tempo, text, end-of-track)
-   - `0xF0/0xF7`: System Exclusive messages
-4. **Note Off Queue Management**: When a Note On is encountered, create a Note Off event with the specified duration and insert it into the sorted queue
-5. **Flush Remaining Note Offs**: After the end-of-track marker, emit all pending Note Off events
-
-**Pass 2: MIDI Formatting and Timebase Conversion**
-
-The second pass converts the decoded event stream to standard MIDI:
-
-1. **Delta Time Scaling**: Apply formula to convert from XMI timebase (120) to MIDI timebase (960):
-   ```
-   new_delta = old_delta × (midi_timebase × default_qnlen) / (xmi_freq × current_qnlen)
-   ```
-   where `xmi_freq = 120`, `default_qnlen = 500000` (microseconds per quarter note at 120 BPM)
-
-2. **Variable-Length Quantity Encoding**: Convert scaled delta times to MIDI VLQ format
-3. **Tempo Meta Events**: Track tempo changes (`FF 51`) to adjust subsequent delta time scaling dynamically
-4. **Write MIDI Header**: 
-   - Format 0 (single track)
-   - Division: 960 ticks per quarter note
-5. **Write Track Chunk**: Complete event stream with proper VLQ encoding
-
-#### MIDI Header Structure
-
-```cpp
-const std::array<uint8_t, 18> midiHeader = {
-    'M', 'T', 'h', 'd',    // Chunk ID
-    0, 0, 0, 6,            // Header length (6 bytes)
-    0, 0,                  // Format 0 (single track)
-    0, 1,                  // Number of tracks (1)
-    0, 60,                 // Division (timebase, replaced with 960)
-    'M', 'T', 'r', 'k'     // Track chunk ID
-};
-```
+XMI delay bytes add up at 120 ticks per second. MIDI output uses Format 0
+with 960 ticks per quarter note. The converter carries fractional timing
+across events within each tempo segment. It schedules note-offs from the
+durations stored with XMI note-ons, preserving start order for ties.
+An explicit end-of-track event cuts off pending notes. Without one, the
+converter lets those notes finish before writing the track ending.
 
 ### OPL Synthesis via libADLMIDI
 
@@ -3297,6 +3242,7 @@ See [Vulkan resource and synchronization design](docs/VULKAN_RENDERER.md).
 ./build.sh --                       # Release executable; deploy to /mnt/T7G
 ./build.sh debug                    # Debug executable; deploy to /mnt/T7G
 ./build.sh super                    # Release with LTO; deploy to /mnt/T7G
+./build.sh compact                  # Optimize for size with ThinLTO; deploy to /mnt/T7G
 ./build.sh clean                    # Remove project build artifacts
 ```
 

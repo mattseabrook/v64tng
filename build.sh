@@ -262,12 +262,6 @@ if [[ ! -f "$VULKAN_DIR/Include/vulkan/vulkan_core.h" ||
     exit 1
 fi
 
-# Clean target
-if [[ "$1" == "clean" ]]; then
-    clean
-    exit 0
-fi
-
 update_build_version
 
 # Determine build type
@@ -275,6 +269,9 @@ BUILD_TYPE="Release"
 if [[ "$1" == "debug" ]]; then
     BUILD_TYPE="Debug"
     echo "Debug build selected."
+elif [[ "$1" == "compact" ]]; then
+    BUILD_TYPE="Compact"
+    echo "Compact build selected."
 elif [[ "$1" == "super" ]]; then
     BUILD_TYPE="SuperRelease"
     echo "Super-release (LTO) build selected."
@@ -542,34 +539,20 @@ COMMON_FLAGS=(
     "-Wno-nonportable-system-include-path"
 )
 
+CLANG_FLAGS=("${COMMON_FLAGS[@]}" "${SYSTEM_INCLUDES[@]}" "${USER_INCLUDES[@]}")
 if [[ "$BUILD_TYPE" == "Debug" ]]; then
-    CLANG_FLAGS=(
-        "${COMMON_FLAGS[@]}"
-        "${SYSTEM_INCLUDES[@]}"
-        "${USER_INCLUDES[@]}"
-        "-O0"
-        "-g"
-        "-gcodeview"
-    )
-elif [[ "$BUILD_TYPE" == "SuperRelease" ]]; then
-    CLANG_FLAGS=(
-        "${COMMON_FLAGS[@]}"
-        "${SYSTEM_INCLUDES[@]}"
-        "${USER_INCLUDES[@]}"
-        "-O3"
-        "-DNDEBUG"
-        "-fno-rtti"
-        "-flto=thin"
-    )
+    CLANG_FLAGS+=("-O0" "-g" "-gcodeview")
 else
-    CLANG_FLAGS=(
-        "${COMMON_FLAGS[@]}"
-        "${SYSTEM_INCLUDES[@]}"
-        "${USER_INCLUDES[@]}"
-        "-O3"
-        "-DNDEBUG"
-        "-fno-rtti"
-    )
+    # Let /opt:ref,icf discard or fold individual functions and data objects.
+    CLANG_FLAGS+=("-DNDEBUG" "-fno-rtti" "/Gy" "/Gw")
+    if [[ "$BUILD_TYPE" == "Compact" ]]; then
+        CLANG_FLAGS+=("/clang:-Oz")
+    else
+        CLANG_FLAGS+=("-O3")
+    fi
+    if [[ "$BUILD_TYPE" == "SuperRelease" || "$BUILD_TYPE" == "Compact" ]]; then
+        CLANG_FLAGS+=("-flto=thin")
+    fi
 fi
 
 # The clang-cl invocation does not emit dependency files. Header edits must
@@ -806,7 +789,7 @@ LINKER_ARGS=(
 if [[ "$BUILD_TYPE" == "Debug" ]]; then
     OUTPUT_EXE="v64tng-debug.exe"
     LINKER_ARGS+=("/debug:full")
-elif [[ "$BUILD_TYPE" == "SuperRelease" ]]; then
+elif [[ "$BUILD_TYPE" == "SuperRelease" || "$BUILD_TYPE" == "Compact" ]]; then
     OUTPUT_EXE="v64tng.exe"
     LINKER_ARGS+=("/opt:ref,icf" "/incremental:no" "/debug:none")
 else
@@ -821,7 +804,7 @@ echo -e "${COLOR_DIM}Linker:   clang-cl${COLOR_RESET}"
 echo -e "${COLOR_DIM}Subsystem: Console${COLOR_RESET}"
 if [[ "$BUILD_TYPE" == "Debug" ]]; then
     echo -e "${COLOR_DIM}Debug:    Full symbols${COLOR_RESET}"
-elif [[ "$BUILD_TYPE" == "SuperRelease" ]]; then
+elif [[ "$BUILD_TYPE" == "SuperRelease" || "$BUILD_TYPE" == "Compact" ]]; then
     echo -e "${COLOR_DIM}Optimize: ThinLTO + /opt:ref,icf${COLOR_RESET}"
 else
     echo -e "${COLOR_DIM}Optimize: /opt:ref,icf${COLOR_RESET}"

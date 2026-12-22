@@ -1,11 +1,11 @@
 ## Semantic Disassembly Progress
 
-Current source inventory: DOS **283/283 (100.0% entry-role coverage)**, Windows **175/336 (52.1%)**, and Mac **55/80 (68.8%)** jump-table entries, with 207 verified Mac records including internal routines. The DOS total includes all 22 entries recovered beyond the analyzer seed, including indirect bank handlers, interrupts and callbacks. Newly discovered entries will be added to the denominator. Entry-role coverage does not establish complete code/data ownership, original symbols, external-driver internals, or full gameplay correctness. All executable source changes preserve the canonical artifact hashes.
+Current source inventory: DOS **283/283 (100.0% entry-role coverage)**, Windows **336/336 (100.0% entry-role coverage)**, and Mac **55/80 (68.8%)** jump-table entries, with 207 verified Mac records including internal routines. The DOS total includes all 22 entries recovered beyond the analyzer seed, including indirect bank handlers, interrupts and callbacks. Newly discovered entries will be added to the denominator. Entry-role coverage does not establish complete code/data ownership, original symbols, external-driver internals, or full gameplay correctness. All executable source changes preserve the canonical artifact hashes.
 
 | Original executable                              |      Verified semantic roles | Provisional roles remaining | Verified entry-role coverage |                          Lossless source-byte coverage |
 | ------------------------------------------------ | ---------------------------: | --------------------------: | ---------------------------: | -----------------------------------------------------: |
 | [`V.EXE` 1.30](disassembly/V)                    |                    283 / 283 |                           0 |                   **100.0%** |                     101,624 / 101,624 bytes (**100%**) |
-| [`v32tng.exe` 1.02b1](disassembly/v32tng)        |                    175 / 336 |                         161 |                    **52.1%** |                     144,896 / 144,896 bytes (**100%**) |
+| [`v32tng.exe` 1.02b1](disassembly/v32tng)        |                    336 / 336 |                           0 |                   **100.0%** |                     144,896 / 144,896 bytes (**100%**) |
 | [`T7GMac` 1.0 (Classic Mac)](disassembly/T7GMac) | 55 / 80 table-backed entries |                          25 |          68.8% role coverage | 1,830,912 / 1,830,912 bytes (**100%; byte-identical**) |
 
 The DOS inventory includes recovered interrupt/callback entries and grows when

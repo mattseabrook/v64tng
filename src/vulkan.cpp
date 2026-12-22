@@ -151,7 +151,7 @@ static void queuePresent(VkPresentInfoKHR &present)
 static uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties);
 static void createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props, VkBuffer &buffer, VkDeviceMemory &memory);
 
-static void destroyCompute()
+static void destroyRGBInputBuffer()
 {
 	if (vkCtx.mappedRGBInput)
 	{
@@ -168,6 +168,11 @@ static void destroyCompute()
 		vkFreeMemory(vkCtx.device, vkCtx.rgbInputBufferMemory, nullptr);
 		vkCtx.rgbInputBufferMemory = VK_NULL_HANDLE;
 	}
+}
+
+static void destroyCompute()
+{
+	destroyRGBInputBuffer();
 	if (vkCtx.computeDescPool)
 	{
 		vkDestroyDescriptorPool(vkCtx.device, vkCtx.computeDescPool, nullptr);
@@ -227,45 +232,17 @@ static void destroyCompute()
 
 static void createOrResizeRGBInputBuffer(uint32_t width, uint32_t height, bool indexed = false)
 {
-	// Destroy old
-	if (vkCtx.mappedRGBInput)
-	{
-		vkUnmapMemory(vkCtx.device, vkCtx.rgbInputBufferMemory);
-		vkCtx.mappedRGBInput = nullptr;
-	}
-	if (vkCtx.rgbInputBuffer)
-	{
-		vkDestroyBuffer(vkCtx.device, vkCtx.rgbInputBuffer, nullptr);
-		vkCtx.rgbInputBuffer = VK_NULL_HANDLE;
-	}
-	if (vkCtx.rgbInputBufferMemory)
-	{
-		vkFreeMemory(vkCtx.device, vkCtx.rgbInputBufferMemory, nullptr);
-		vkCtx.rgbInputBufferMemory = VK_NULL_HANDLE;
-	}
-
+	destroyRGBInputBuffer();
     vkCtx.inputBufferIndexed = indexed;
     vkCtx.rgbInputBufferSize = videoPaletteOffset(width, height, indexed ? 1 : 3) + 256 * sizeof(uint32_t);
-	VkBufferCreateInfo info{ };
-	info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	VkPhysicalDeviceProperties properties{};
 	vkGetPhysicalDeviceProperties(vkCtx.physicalDevice, &properties);
 	const VkDeviceSize alignment = std::max<VkDeviceSize>(4, properties.limits.minStorageBufferOffsetAlignment);
 	vkCtx.rgbInputFrameStride = (vkCtx.rgbInputBufferSize + alignment - 1) & ~(alignment - 1);
-	info.size = vkCtx.rgbInputFrameStride * VulkanContext::MAX_FRAMES_IN_FLIGHT;
-	info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-	info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-	VK_CHECK(vkCreateBuffer(vkCtx.device, &info, nullptr, &vkCtx.rgbInputBuffer));
-
-	VkMemoryRequirements req{ };
-	vkGetBufferMemoryRequirements(vkCtx.device, vkCtx.rgbInputBuffer, &req);
-
-	VkMemoryAllocateInfo alloc{ };
-	alloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-	alloc.allocationSize = req.size;
-	alloc.memoryTypeIndex = findMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-	VK_CHECK(vkAllocateMemory(vkCtx.device, &alloc, nullptr, &vkCtx.rgbInputBufferMemory));
-	VK_CHECK(vkBindBufferMemory(vkCtx.device, vkCtx.rgbInputBuffer, vkCtx.rgbInputBufferMemory, 0));
+	createBuffer(vkCtx.rgbInputFrameStride * VulkanContext::MAX_FRAMES_IN_FLIGHT,
+		VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+		vkCtx.rgbInputBuffer, vkCtx.rgbInputBufferMemory);
 	VK_CHECK(vkMapMemory(vkCtx.device, vkCtx.rgbInputBufferMemory, 0, VK_WHOLE_SIZE, 0, &vkCtx.mappedRGBInput));
 }
 

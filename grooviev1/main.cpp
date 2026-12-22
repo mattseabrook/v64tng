@@ -9,6 +9,9 @@
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <cstdlib>
+#include <random>
+#include "../include/xmi2mid.hpp"
 #include <cstdio>
 #include <cstdint>
 #include <filesystem>
@@ -113,6 +116,7 @@ static void printUsage()
         << "  fnt-from-ttf INPUT.ttf OUTPUT.fnt [--palette-vdx SCENE.vdx] [--characters TEXT] [--pixel-scale N]\n"
         << "  fnt-extract    Export SPHINX.FNT glyph bitmaps + metadata files\n"
         << "  fnt-pack       Rebuild SPHINX.FNT from extracted glyph bitmaps\n\n"
+        << "  xmi SONG [extract|play [N] | list | all]   Convert or preview XMI.GJD sequences\n\n"
         << "Usage:\n"
         << "  grooviev1.exe --output out.vdx [options] frame1 frame2 ...\n"
         << "  grooviev1.exe --output out.vdx --input-dir frames [options]\n\n"
@@ -2584,6 +2588,78 @@ static void validateVisualBlocks(const std::vector<Block> &visualBlocks,
 #include "indexed_commands.h"
 #include "ttf_font.h"
 
+static void previewMidi(std::span<const uint8_t> midi)
+{
+    // Only a generated numeric suffix reaches the shell, never an archive name.
+    const auto dir = "groovie-midi-" + std::to_string(std::random_device{}());
+    if (!fs::create_directory(dir))
+        throw std::runtime_error("Cannot create MIDI preview directory");
+    const auto file = dir + "/preview.mid";
+    struct Cleanup {
+        const std::string &file, &dir;
+        ~Cleanup() {
+            std::error_code ec;
+            fs::remove(file, ec);
+            fs::remove(dir, ec);
+        }
+    } cleanup{file, dir};
+    writeBinaryFile(file, midi);
+    if (std::system(("timidity " + file).c_str()) != 0)
+        throw std::runtime_error("MIDI preview failed. Configure TiMidity++ and put timidity on PATH.");
+}
+
+static void xmiCommand(const std::vector<std::string> &args)
+{
+    const char *usage = "Usage: grooviev1 xmi SONG [extract|play [N] | list | all]";
+    if (args.size() < 3 || args.size() > 5) throw std::runtime_error(usage);
+    const auto action = args.size() > 3 ? cli::musicAction(args[3]) : std::string_view("extract");
+    const bool single = action == "extract" || action == "play";
+    if (!single && (args.size() != 4 || (action != "list" && action != "all")))
+        throw std::runtime_error(usage);
+    size_t index = 0;
+    if (args.size() == 5) {
+        const auto &s = args[4];
+        const auto end = s.data() + s.size();
+        const auto result = std::from_chars(s.data(), end, index);
+        if (result.ec != std::errc{} || result.ptr != end)
+            throw std::runtime_error("Expected a zero-based XMI sequence number");
+    }
+
+    const auto key = checkedRlName(args[2]);
+    const auto entries = parseRLFile("XMI.RL");
+    if (!entries) throw std::runtime_error(entries.error());
+    for (const auto &entry : *entries) {
+        const auto name = entry.filename.substr(0, entry.filename.find('.'));
+        if (name.empty() || checkedRlName(name) != key) continue;
+        const auto archive = readBinaryRequired("XMI.GJD");
+        if (!archiveEntryInRange(entry, archive.size()))
+            throw std::runtime_error("Invalid XMI.GJD range for " + name);
+        const auto xmi = std::span(archive).subspan(entry.offset, entry.length);
+        if (action == "list") {
+            for (const auto &seq : xmi2mid::sequence_infos(xmi))
+                std::cout << seq.index << ": EVNT=" << seq.event_size << " bytes, TIMB="
+                          << seq.has_timb << ", RBRN=" << seq.has_rbrn << '\n';
+        } else if (action == "play") {
+            previewMidi(xmi2mid::convert(xmi, index));
+        } else {
+            const auto save = [](const std::string &path, std::span<const uint8_t> midi) {
+                writeBinaryFile(path, midi);
+                std::cout << "Wrote " << path << '\n';
+            };
+            if (single) save(name + ".mid", xmi2mid::convert(xmi, index));
+            else {
+                size_t n = 0;
+                for (const auto &midi : xmi2mid::convert_all(xmi)) {
+                    save(name + (n < 10 ? "_0" : "_") + std::to_string(n) + ".mid", midi);
+                    ++n;
+                }
+            }
+        }
+        return;
+    }
+    throw std::runtime_error("Song not found in XMI.RL: " + args[2]);
+}
+
 int main(int argc, char **argv)
 {
     try
@@ -2592,6 +2668,11 @@ int main(int argc, char **argv)
         // happen to resemble flags. Owned strings keep argv valid for dispatch.
         std::vector<std::string> arguments(argv, argv + argc);
         if (argc > 1) arguments[1] = cli::groovieCommand(arguments[1]);
+        if (argc > 1 && arguments[1] == "xmi") {
+            if (std::any_of(arguments.begin() + 2, arguments.end(), cli::isHelp)) printUsage();
+            else xmiCommand(arguments);
+            return 0;
+        }
         const int firstOption = argc > 1 && cli::isGroovieCommand(arguments[1]) ? 2 : 1;
         for (int i = firstOption; i < argc; ++i)
         {

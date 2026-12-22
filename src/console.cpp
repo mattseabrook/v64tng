@@ -303,8 +303,8 @@ void renderOverlay()
             FillRect(memory, &cursor, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
         }
         dirtyBands.emplace_back(top, bottom);
-        dirty.top = (std::min)(dirty.top, top);
-        dirty.bottom = (std::max)(dirty.bottom, bottom);
+        dirty.top = (std::min<LONG>)(dirty.top, top);
+        dirty.bottom = (std::max<LONG>)(dirty.bottom, bottom);
     }
     // Flush batched GDI text before the CPU repairs the DIB's alpha bytes.
     GdiFlush();

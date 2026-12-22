@@ -43,6 +43,8 @@ inline constexpr std::string_view exportMode(std::string_view argument)
 
 inline constexpr std::string_view musicAction(std::string_view argument)
 {
+    if (matches(argument, "l", "list")) return "list";
+    if (matches(argument, "a", "all")) return "all";
     if (matches(argument, "e", "extract")) return "extract";
     if (matches(argument, "p", "play")) return "play";
     return argument;
@@ -50,7 +52,7 @@ inline constexpr std::string_view musicAction(std::string_view argument)
 
 struct CommandAlias { std::string_view shortName, longName; };
 inline constexpr CommandAlias groovieCommands[] = {
-    {"e", "encode"}, {"xi", "extract-indexed"}, {"ei", "encode-indexed"},
+    {"x", "xmi"}, {"e", "encode"}, {"xi", "extract-indexed"}, {"ei", "encode-indexed"},
     {"ap", "archive-pack"}, {"al", "archive-list"}, {"au", "archive-unpack"},
     {"fl", "fnt-list"}, {"fe", "fnt-extract"}, {"fp", "fnt-pack"},
     {"tf", "fnt-from-ttf"},
