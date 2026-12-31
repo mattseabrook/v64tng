@@ -327,8 +327,8 @@ static bool isWall(const TileMap& map, int x, int y)
     
     uint8_t cell = map[y][x];
     
-    // 0x01 = wall, 0x00 = empty, 0xF0-0xF3 = player spawn (walkable)
-    return (cell == 0x01);
+    // Include the crypt arch wall, but exclude walkable spawn markers.
+    return cell != 0 && (cell < 0xf0 || cell > 0xf3);
 }
 
 static void enumerateExposedEdges(const TileMap& map)

@@ -226,7 +226,7 @@ from the repository root:
 ```sh
 python3 disassembly/T7GMac/tools/analyze_resources.py
 g++ -std=c++23 -O2 -Iinclude \
-  disassembly/T7GMac/tools/decompile_grv.cpp src/grv.cpp src/rl.cpp \
+  disassembly/T7GMac/tools/decompile_grv.cpp grooviev1/grv.cpp src/rl.cpp \
   -o /tmp/t7gmac-grv
 /tmp/t7gmac-grv disassembly/T7GMac/resources/extracted
 ```

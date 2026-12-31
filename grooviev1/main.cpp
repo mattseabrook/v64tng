@@ -1,5 +1,5 @@
 #ifdef _WIN32
-#define NOMINMAX
+#include "tools.h"
 #include <windows.h>
 #else
 #include <sys/wait.h>
@@ -103,6 +103,9 @@ static void printUsage()
     std::cout
         << "grooviev1 - VDX, RL/GJD, FNT and GRV tools\n\n"
         << "Help: -h, --h, -help, --help (show the command overview; exits successfully)\n\n"
+#ifdef _WIN32
+        << "Without arguments, opens the Asset Browser and GRV Editor tools.\n\n"
+#endif
         << "Commands:\n"
         << "  grv-disassemble INPUT.grv OUTPUT.asm [--resources DIR] [--hotspots dos|windows] [--raw]\n"
         << "  grv-assemble INPUT.asm OUTPUT.grv  Rebuild the listing's hex byte column\n"
@@ -2671,6 +2674,9 @@ int main(int argc, char **argv)
 {
     try
     {
+#ifdef _WIN32
+        if (argc == 1) return RunToolsWindow();
+#endif
         // Normalize only names; consume values verbatim, including paths that
         // happen to resemble flags. Owned strings keep argv valid for dispatch.
         std::vector<std::string> arguments(argv, argv + argc);

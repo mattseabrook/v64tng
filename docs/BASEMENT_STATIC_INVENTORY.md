@@ -36,8 +36,8 @@ The basement ghost is `MC/m_ghostb.vdx`, 318,926 bytes, selected at
 `GAMWAV/8_s_11.vdx`. Later taunts and wrong-turn selections are collected
 from all of the script, so they do not require individual playthroughs to
 obtain their original media. Actual trigger conditions remain script/runtime
-research. v64tng currently switches to its replacement raycaster after
-`mg_thru`; extraction does not change that game behavior.
+research. After `mg_thru`, v64tng starts the raycaster by default. Set
+`"raycastDungeon": false` in `config.json` to keep the original maze playback.
 
 | Archive | Resource | Bytes | Still / delta chunks | PCM bytes | Reference sites |
 |---|---|---:|---:|---:|---:|

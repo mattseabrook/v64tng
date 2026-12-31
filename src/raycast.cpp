@@ -585,6 +585,13 @@ void accumulateColumn(int x,
 
     }
 
+    float archX = 0.0f;
+    bool cryptArch = false;
+    if (hit.hitWall && hit.side == 1) {
+        const auto stone = (*state.raycast.map)[hit.mapY][hit.mapX];
+        cryptArch = stone >= cryptArchFirst && stone < cryptArchFirst + 3;
+        archX = float(stone - cryptArchFirst) - 1.5f + hit.wallX;
+    }
     bool cornerLine = false;
     if (hit.hitWall)
     {
@@ -692,9 +699,23 @@ void accumulateColumn(int x,
             float v = (yf - drawStart) / wallSpan;
             v = std::max(0.0f, std::min(1.0f, v));
 
-            const uint8_t wallR_px = static_cast<uint8_t>(
+            uint8_t wallR_px = static_cast<uint8_t>(
                 (cornerLine ? 88.0f : 255.0f*foundationStone(wallU,v*wallHeight,wallFootprint))*lightFactor);
-            const uint8_t wallG_px = wallR_px, wallB_px = wallR_px;
+            uint8_t wallG_px = wallR_px, wallB_px = wallR_px;
+            if (cryptArch)
+            {
+                const float dy = std::max(0.0f, (0.42f - v) * 3.0f);
+                const float radius = std::sqrt(archX * archX + dy * dy);
+                const float glow = 1.0f - smoothstep(0.86f, 1.32f, radius);
+                const float rim = 1.0f - smoothstep(0.0f, 0.13f, std::abs(radius - 0.92f));
+                const float light = 255.0f * (0.30f + 0.45f * v + 0.55f * rim);
+                const auto blend = [=](float channel) {
+                    return static_cast<uint8_t>(std::min(255.0f, std::lerp(float(wallR_px), channel * light, glow)));
+                };
+                wallR_px = blend(1.0f);
+                wallG_px = blend(0.61f);
+                wallB_px = blend(0.22f);
+            }
             if (yf < drawStart + 1.0f)
             {
                 weight = (yf - drawStart) / 1.0f; // Blend over 1 pixel

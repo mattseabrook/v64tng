@@ -21,6 +21,7 @@ extern char **environ;
 #include <cstdio>
 
 #include "extract.h"
+#include "cursor_decode.h"
 #include "console_log.h"
 #include "rl.h"
 #include "gjd.h"
@@ -420,6 +421,96 @@ void createVideoFromImages(const std::string &filenameParam, double frameRate)
 	runMediaTool({"ffmpeg", "-nostdin", "-y", "-framerate", std::to_string(frameRate),
 		"-start_number", "1", "-i", pattern, "-c:v", "libx265", "-crf", "0", "-pix_fmt", "rgb24", output});
 	runMediaTool({"ffplay", "-loop", "0", output});
+}
+
+/*
+===============================================================================
+Function Name: extractCursors
+
+Description:
+	- Creates   <ROB>_GJD/
+		├─ 0x00000/PNG/00.png …
+		├─ 0x0182F/PNG/00.png …
+		└─ …                                             (one sub‑dir per blob)
+
+Parameters:
+	- robFilename : path to ROB.GJD
+===============================================================================
+*/
+void extractCursors(const std::string_view &robFilename)
+{
+	// Open the ROB.GJD file
+	std::ifstream file{robFilename.data(), std::ios::binary | std::ios::ate};
+	if (!file)
+	{
+		throw std::runtime_error("Cannot open cursor archive: " + std::string(robFilename));
+	}
+
+	// Load entire file into memory
+	std::vector<uint8_t> buffer(static_cast<size_t>(file.tellg()));
+	file.seekg(0).read(reinterpret_cast<char *>(buffer.data()), buffer.size());
+
+	// Verify file size for palettes
+	if (buffer.size() < ::CursorPaletteSizeBytes * ::NumCursorPalettes)
+	{
+		throw std::runtime_error("ROB.GJD is too small to contain the cursor palettes");
+	}
+
+	// Calculate palette block offset
+	const size_t paletteBlockOffset = buffer.size() - ::CursorPaletteSizeBytes * ::NumCursorPalettes;
+
+	// Create root directory (e.g., ROB_GJD)
+	std::filesystem::path rootDir = std::filesystem::path(robFilename).stem().string() + "_GJD";
+	std::filesystem::create_directories(rootDir);
+
+	bool failed = false;
+	// Process each cursor blob
+	for (size_t i = 0; i < ::CursorBlobs.size(); ++i)
+	{
+		const auto &meta = ::CursorBlobs[i];
+		std::println("\n[Processing Cursor {}] Offset: 0x{:X}", i, meta.offset);
+
+		// Create subdirectory (e.g., 0x00000/PNG)
+		std::string hexDir = std::format("0x{:05X}", meta.offset);
+		std::filesystem::path pngDir = rootDir / hexDir / "PNG";
+		std::filesystem::create_directories(pngDir);
+
+		try
+		{
+			// Extract and unpack the blob
+			auto blob = getCursorBlob(buffer, i);
+			CursorImage img = unpackCursorBlob(blob);
+
+			// Validate dimensions
+			if (img.width == 0 || img.height == 0)
+				throw std::runtime_error("Invalid cursor dimensions");
+
+			// Load palette
+			const size_t palOff = paletteBlockOffset + meta.paletteIdx * ::CursorPaletteSizeBytes;
+			if (palOff + ::CursorPaletteSizeBytes > buffer.size())
+				throw std::runtime_error("Palette offset out of bounds");
+			std::span<const uint8_t> pal(&buffer[palOff], ::CursorPaletteSizeBytes);
+
+			// Determine digits for filename padding based on frame count
+			const size_t digits = (img.frames >= 100) ? 3 : 2;
+
+			// Write PNGs for each frame using the header's frame count (img.frames)
+			for (size_t f = 0; f < img.frames; ++f)
+			{
+				auto rgba = cursorFrameToRGBA(img, f, pal);
+				std::string fn = std::format("{:0>{}}.png", f, digits);
+				std::filesystem::path outPath = pngDir / fn;
+				savePNG(outPath.string(), rgba, img.width, img.height, true);
+				std::println("  Wrote: {}", outPath.filename().string());
+			}
+		}
+		catch (const std::exception &e)
+		{
+			std::println(stderr, "FAILED: {}", e.what());
+			failed = true;
+		}
+	}
+	if (failed) throw std::runtime_error("One or more cursor extractions failed");
 }
 
 void runAssetCommand(const std::vector<std::string> &args)

@@ -116,12 +116,13 @@ build_windows() {
         export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
     fi
     prepare_windows_sdk
+    SOURCES+=("$ROOT_DIR/tools.cpp" "$ROOT_DIR/grv_editor.cpp" "$REPO_DIR/src/assets.cpp")
     local libs="${GROOVIEV1_WINDOWS_LIBS:-/opt/windows-libs}"
     local objects_dir="$OUT_DIR/windows-x64"
     mkdir -p "$objects_dir"
     local flags=(
         --target=x86_64-pc-windows-msvc -fuse-ld=lld-link
-        /std:c++latest /EHsc /MT /O2 /DNDEBUG /D_MT
+        /std:c++latest /EHsc /MT /O2 /DNDEBUG /D_MT /DUNICODE /D_UNICODE /DNOMINMAX
         -fms-compatibility -fms-compatibility-version=19.37
         "-I$(windows_path "$libs/libpng/include")" "-I$(windows_path "$libs/zlib/include")"
         "${WINDOWS_INCLUDES[@]}" "-I$(windows_path "$REPO_DIR/include")"
@@ -139,7 +140,8 @@ build_windows() {
             /machine:x64 /subsystem:console /incremental:no /opt:ref /opt:icf /Brepro \
             /defaultlib:libcmt /defaultlib:libcpmt /defaultlib:libucrt \
             /nodefaultlib:msvcrt.lib /nodefaultlib:ucrt.lib \
-            "${WINDOWS_LIBPATHS[@]}" kernel32.lib "$(windows_path "$libs/libpng/lib/libpng.lib")" "$(windows_path "$libs/zlib/lib/zlib.lib")"
+            "${WINDOWS_LIBPATHS[@]}" kernel32.lib user32.lib gdi32.lib comctl32.lib \
+            comdlg32.lib shell32.lib ole32.lib winmm.lib "$(windows_path "$libs/libpng/lib/libpng.lib")" "$(windows_path "$libs/zlib/lib/zlib.lib")"
     )
     echo "Built native Windows x64 executable with Clang/MSVC: $OUT_DIR/grooviev1.exe"
     if [[ "${GROOVIEV1_NO_DEPLOY:-0}" != 1 ]]; then
@@ -195,7 +197,7 @@ build_macos() {
 }
 
 mkdir -p "$OUT_DIR"
-SOURCES=("$ROOT_DIR/main.cpp" "$ROOT_DIR/extract.cpp" "$REPO_DIR"/src/{cursor_decode,gjd,png_write,vdx_decode,bitmap,delta,grv,lzss,rl,simd_pixels}.cpp)
+SOURCES=("$ROOT_DIR/main.cpp" "$ROOT_DIR/extract.cpp" "$ROOT_DIR/grv.cpp" "$REPO_DIR"/src/{cursor_decode,gjd,png_write,vdx_decode,bitmap,delta,lzss,rl,simd_pixels}.cpp)
 case "$TARGET_OS" in
     windows) build_windows ;;
     linux) build_linux ;;

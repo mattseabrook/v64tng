@@ -21,13 +21,14 @@
 
 #include "tools.h"
 #include "assets.h"
-#include "audio.h"
-#include "window.h"
+#include "preview_audio.h"
+#include "grv_editor.h"
+#include "cli_options.h"
 #include "rl.h"
 #include "gjd.h"
 #include "vdx.h"
 #include "extract.h"
-#include "cursor.h"
+
 #include "lzss.h"
 #include "bitmap.h"
 #include "delta.h"
@@ -37,10 +38,12 @@
 #pragma comment(lib, "comctl32.lib")
 
 // Window class name
-static const wchar_t* TOOLS_CLASS_NAME = L"v64tngToolsClass";
+static const wchar_t* TOOLS_CLASS_NAME = L"GroovieV1ToolsClass";
 
 // Tools window handle (for cleanup)
 static HWND g_toolsWindow = nullptr;
+static PreviewAudio previewAudio;
+static constexpr UINT ID_GRV_EDITOR = 4100;
 
 // Current state
 static int g_currentTab = 0;
@@ -454,7 +457,7 @@ static void StopVDXPlayback(bool resetFrame)
     g_vdxPlaying = false;
     if (g_toolsWindow)
         KillTimer(g_toolsWindow, VDX_PLAYBACK_TIMER);
-    wavStop();
+    previewAudio.stop();
     SetWindowTextW(g_vdxPlaybackControls[1], L"Play");
     if (resetFrame && !g_playbackVDX.frameData.empty()) {
         g_playbackFrame = 0;
@@ -537,7 +540,7 @@ static std::wstring FormatSize(size_t size)
 Function: RegisterToolsWindowClass
 ===============================================================================
 */
-void RegisterToolsWindowClass(HINSTANCE hInstance)
+static void RegisterToolsWindowClass(HINSTANCE hInstance)
 {
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(WNDCLASSEXW);
@@ -545,72 +548,14 @@ void RegisterToolsWindowClass(HINSTANCE hInstance)
     wc.hInstance = hInstance;
     wc.lpszClassName = TOOLS_CLASS_NAME;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     wc.style = CS_DBLCLKS;
     
     RegisterClassExW(&wc);
 }
 
-/*
-===============================================================================
-Function: ShowToolsWindow
-===============================================================================
-*/
-void ShowToolsWindow(HWND hParent)
-{
-    // If already open, just bring to front
-    if (g_toolsWindow && IsWindow(g_toolsWindow)) {
-        SetForegroundWindow(g_toolsWindow);
-        return;
-    }
-    
-    // Initialize common controls
-    INITCOMMONCONTROLSEX icc = {};
-    icc.dwSize = sizeof(icc);
-    icc.dwICC = ICC_TAB_CLASSES | ICC_TREEVIEW_CLASSES | ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES;
-    InitCommonControlsEx(&icc);
-    
-    HINSTANCE hInstance = GetModuleHandle(nullptr);
-    RegisterToolsWindowClass(hInstance);
-    
-    // Window size to accommodate 640px bitmap + left panel + margins
-    const int WINDOW_WIDTH = 1050;
-    const int WINDOW_HEIGHT = 580;
-    
-    int x = CW_USEDEFAULT;
-    int y = CW_USEDEFAULT;
-    
-    if (hParent) {
-        RECT parentRect;
-        GetWindowRect(hParent, &parentRect);
-        x = parentRect.left + ((parentRect.right - parentRect.left) - WINDOW_WIDTH) / 2;
-        y = parentRect.top + ((parentRect.bottom - parentRect.top) - WINDOW_HEIGHT) / 2;
-    }
-    
-    g_toolsWindow = CreateWindowExW(
-        WS_EX_OVERLAPPEDWINDOW,
-        TOOLS_CLASS_NAME,
-        L"Tools",
-        WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN,
-        x, y, WINDOW_WIDTH, WINDOW_HEIGHT,
-        hParent,
-        nullptr,
-        hInstance,
-        nullptr
-    );
-    
-    if (g_toolsWindow) {
-        ShowWindow(g_toolsWindow, SW_SHOW);
-        UpdateWindow(g_toolsWindow);
-    }
-}
-
-/*
-===============================================================================
-Function: CloseToolsWindow - Called when main app closes
-===============================================================================
-*/
-bool ToolsTranslateMessage(MSG* message)
+static bool ToolsTranslateMessage(MSG* message)
 {
     if (!g_toolsWindow || (message->hwnd != g_toolsWindow && !IsChild(g_toolsWindow, message->hwnd)))
         return false;
@@ -622,11 +567,49 @@ bool ToolsTranslateMessage(MSG* message)
     return IsDialogMessageW(g_toolsWindow, message) != FALSE;
 }
 
-void CloseToolsWindow()
+// Keep console startup for command-line callers so shells wait for results.
+// Only the no-argument path detaches and owns the GUI thread.
+int RunToolsWindow()
 {
-    if (g_toolsWindow && IsWindow(g_toolsWindow)) {
-        DestroyWindow(g_toolsWindow);
-        g_toolsWindow = nullptr;
+    for (auto *stream : {stdout, stderr}) {
+        FILE *sink = nullptr;
+        freopen_s(&sink, "NUL", "w", stream);
+    }
+    FreeConsole();
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (FAILED(OleInitialize(nullptr))) {
+        MessageBoxW(nullptr, L"Cannot initialize Windows OLE.", L"GroovieV1", MB_ICONERROR);
+        return 1;
+    }
+    struct OleScope { ~OleScope() { OleUninitialize(); } } ole;
+    try {
+        INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_WIN95_CLASSES | ICC_STANDARD_CLASSES};
+        if (!InitCommonControlsEx(&controls))
+            throw std::runtime_error("Cannot initialize Windows controls.");
+        auto instance = GetModuleHandleW(nullptr);
+        RegisterToolsWindowClass(instance);
+        HMENU menu = CreateMenu();
+        AppendMenuW(menu, MF_STRING, IDC_ASSET_BROWSE_BTN, L"&Open Folder...");
+        AppendMenuW(menu, MF_STRING, ID_GRV_EDITOR, L"&GRV Editor...");
+        HWND window = CreateWindowExW(0, TOOLS_CLASS_NAME, L"GroovieV1 — Asset Browser",
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
+            1050, 620, nullptr, menu, instance, nullptr);
+        if (!window)
+            throw std::runtime_error("Cannot create the Asset Browser.");
+        ShowWindow(window, SW_SHOW);
+        UpdateWindow(window);
+        MSG message{};
+        for (;;) {
+            const BOOL result = GetMessageW(&message, nullptr, 0, 0);
+            if (result == -1) throw std::runtime_error("Cannot read Windows messages.");
+            if (!result) return static_cast<int>(message.wParam);
+            if (ToolsTranslateMessage(&message)) continue;
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    } catch (const std::exception& error) {
+        MessageBoxA(nullptr, error.what(), "GroovieV1", MB_ICONERROR);
+        return 1;
     }
 }
 
@@ -650,8 +633,10 @@ static std::string OpenFileDialog(HWND hwnd, const wchar_t* filter, const wchar_
     
     if (GetOpenFileNameW(&ofn)) {
         int size = WideCharToMultiByte(CP_UTF8, 0, filename, -1, nullptr, 0, nullptr, nullptr);
-        std::string result(size - 1, 0);
+        if (!size) return {};
+        std::string result(size, 0);
         WideCharToMultiByte(CP_UTF8, 0, filename, -1, &result[0], size, nullptr, nullptr);
+        result.pop_back();
         return result;
     }
     return "";
@@ -708,7 +693,7 @@ static void ExportVDX(HWND hwnd, bool sequence)
             dialog.lpstrFile = filename;
             dialog.nMaxFile = MAX_PATH;
             dialog.lpstrDefExt = L"png";
-            dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+            dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
             if (!GetSaveFileNameW(&dialog)) return;
             SaveVDXFrame(filename, g_playbackFrame);
             SetWindowTextW(g_vdxControls[13], L"Frame saved.");
@@ -820,12 +805,11 @@ static void LoadAssetCatalog(const std::filesystem::path& folder)
             }
         }
 
-        if (g_assetCatalog.empty())
-            throw std::runtime_error("No matching RL/GJD archive pairs were found.");
-
         setAssetRoot(folder);
         g_assetFolder = assetRoot();
         SetWindowTextW(g_assetControls[0], g_assetFolder.wstring().c_str());
+        if (g_assetCatalog.empty())
+            throw std::runtime_error("No RL/GJD pairs found. Browse to your T7G folder or open GRV Editor for scripts.");
         std::stable_sort(g_assetCatalog.begin(), g_assetCatalog.end(),
             [](const AssetCatalogEntry& a, const AssetCatalogEntry& b) {
                 const std::string aName = LowerAscii(a.name);
@@ -898,7 +882,7 @@ static void SaveCatalogAsset(HWND owner, size_t index)
     dialog.nMaxFile = static_cast<DWORD>(destination.size());
     dialog.lpstrTitle = isVDX ? L"Save VDX As" : L"Save Resource As";
     dialog.lpstrDefExt = isVDX ? L"vdx" : nullptr;
-    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetSaveFileNameW(&dialog))
         return;
 
@@ -1150,8 +1134,7 @@ static LRESULT CALLBACK ToolsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
 {
     switch (msg) {
     case WM_CREATE:
-        g_menuActive = true;
-        pauseCursorTimer();
+        g_toolsWindow = hwnd;
         CreateTabs(hwnd);
         CreateAssetBrowserTab(hwnd);
         CreateVDXInfoTab(hwnd);
@@ -1343,13 +1326,18 @@ static LRESULT CALLBACK ToolsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         int id = LOWORD(wParam);
         
         switch (id) {
+        case ID_GRV_EDITOR:
+            ShowGrvEditor(hwnd);
+            break;
         case IDC_TOOLS_FULLSCREEN:
             ToggleToolsFullscreen(hwnd);
             break;
         case IDC_ASSET_BROWSE_BTN: {
             const std::filesystem::path folder = OpenFolderDialog(hwnd);
-            if (!folder.empty())
+            if (!folder.empty() && (folder == assetRoot() || CloseGrvEditor())) {
                 LoadAssetCatalog(folder);
+                if (g_currentTab == TAB_CURSORS) CheckROBFile();
+            }
             break;
         }
 
@@ -1459,20 +1447,17 @@ static LRESULT CALLBACK ToolsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
             if (g_vdxPlaying) {
                 g_vdxPlaying = false;
                 KillTimer(hwnd, VDX_PLAYBACK_TIMER);
-                wavPause();
+                previewAudio.stop();
                 SetWindowTextW(g_vdxPlaybackControls[1], L"Play");
             } else {
                 if (g_playbackFrame + 1 >= g_playbackVDX.frameData.size())
                     g_playbackFrame = 0;
                 g_vdxPlaying = true;
-                wavStop();
+                previewAudio.stop();
                 const auto &audio = g_playbackVDX.audioData;
                 const size_t offset = (std::min)(audio.size(), static_cast<size_t>(
-                    g_playbackFrame * 22050.0 / vdxPlaybackRate(g_playbackVDX)));
-                if (offset < audio.size()) {
-                    auto samples = std::make_shared<const std::vector<uint8_t>>(audio.begin() + offset, audio.end());
-                    wavPlay(samples, AudioPlaybackFormat{});
-                }
+                    g_playbackFrame * 22050.0 / previewRate(g_playbackVDX)));
+                previewAudio.play(hwnd, std::span(audio).subspan(offset));
                 ShowVDXPlaybackFrame();
                 g_playbackStartFrame = g_playbackFrame;
                 g_playbackStartTick = GetTickCount64();
@@ -1488,8 +1473,12 @@ static LRESULT CALLBACK ToolsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         case IDC_CURSOR_EXTRACT_BTN: {
             SetWindowTextA(g_cursorControls[0], "Extracting cursors...");
             UpdateWindow(g_cursorControls[0]);
-            extractCursors(assetPath("ROB.GJD").string());
-            SetWindowTextA(g_cursorControls[0], "Extraction complete!");
+            try {
+                extractCursors(assetPath("ROB.GJD").string());
+                SetWindowTextA(g_cursorControls[0], "Extraction complete!");
+            } catch (const std::exception& error) {
+                SetWindowTextA(g_cursorControls[0], error.what());
+            }
             break;
         }
         
@@ -1506,7 +1495,7 @@ static LRESULT CALLBACK ToolsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         if (wParam == VDX_PLAYBACK_TIMER && g_vdxPlaying
             && !g_playbackVDX.frameData.empty()) {
             const size_t frame = g_playbackStartFrame + static_cast<size_t>(
-                (GetTickCount64() - g_playbackStartTick) * vdxPlaybackRate(g_playbackVDX) / 1000.0);
+                (GetTickCount64() - g_playbackStartTick) * previewRate(g_playbackVDX) / 1000.0);
             if (frame >= g_playbackVDX.frameData.size()) {
                 g_playbackFrame = g_playbackVDX.frameData.size() - 1;
                 StopVDXPlayback(false);
@@ -1521,6 +1510,7 @@ static LRESULT CALLBACK ToolsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
     
     case WM_CLOSE:
         if (!SaveVDXMaskProject()) return 0;
+        if (!CloseGrvEditor()) return 0;
         DestroyWindow(hwnd);
         return 0;
         
@@ -1528,8 +1518,7 @@ static LRESULT CALLBACK ToolsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         KillTimer(hwnd, VDX_MASK_SAVE_TIMER);
         SaveVDXMaskProject();
         StopVDXPlayback(false);
-        g_menuActive = false;
-        resumeCursorTimer();
+        PostQuitMessage(0);
         g_toolsWindow = nullptr;
         g_hTab = nullptr;
         memset(g_assetControls, 0, sizeof(g_assetControls));

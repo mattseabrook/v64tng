@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+void extractCursors(const std::string_view &robFilename);
 void runAssetCommand(const std::vector<std::string> &args);
 
 namespace cli

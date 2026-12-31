@@ -327,6 +327,19 @@ float3 shadePixel(uint2 pixel, RayHit hit, float halfW, float halfH, float maxRa
                 * basementLight(hit.distance,torchRange);
             if (cornerPixel(pixel.x,hit)) grey = (88.0/255.0)*basementLight(hit.distance,torchRange);
             float3 litWall = float3(grey,grey,grey);
+            // Only the east face of the three crypt stones faces the exit.
+            if (hit.cardinalSide == 1) {
+                uint stone = tileMap[hit.cell];
+                if (stone >= 2u && stone <= 4u) {
+                    float dx = float(stone) - 3.5 + hit.wallX;
+                    float dy = max(0.0, (0.42 - v) * 3.0);
+                    float radius = sqrt(dx*dx + dy*dy);
+                    float glow = 1.0 - smoothstep(0.86, 1.32, radius);
+                    float rim = 1.0 - smoothstep(0.0, 0.13, abs(radius - 0.92));
+                    float3 light = float3(1.0,0.61,0.22) * (0.30 + 0.45*v + 0.55*rim);
+                    litWall = lerp(litWall, light, glow);
+                }
+            }
             if (yf < drawStart+1.0)
                 color = lerp(ceilingColor,litWall,clamp(yf-drawStart,0.0,1.0));
             else if (yf > drawEnd-1.0)

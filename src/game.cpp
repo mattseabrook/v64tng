@@ -86,6 +86,7 @@ struct GhostEntity
 };
 static GhostEntity ghostEntity;
 static void ghostCaughtPlayer();
+static bool exitBasementToCrypt();
 
 struct BasementPose
 {
@@ -118,6 +119,7 @@ static std::expected<void, std::string> observeNativeSave(
         // another basement save that will restore its pose at the handoff.
         raycasterMenuOpen=false;
         pendingBasementPose.reset();
+        if (!config.value("raycastDungeon", true)) return {};
         std::ifstream file(companion);
         std::string marker;
         uint64_t hash=0;
@@ -1119,6 +1121,9 @@ void viewHandler()
 	if (state.raycast.enabled)
 	{
 		updateRaycasterMovement();
+		const auto &player = state.raycast.player;
+		if (!gameConsoleActive() && atCryptExit(player.x, player.y) && exitBasementToCrypt())
+			return;
 		updateRaycastGhost();
 		return;
 	}
@@ -1732,14 +1737,14 @@ static bool playGrvVideo(
 
 static bool isGrateRaycasterHandoff(const GrvVideoCommand &command)
 {
-	if (!grvRuntime || !grvRuntime->inChildScript())
+	if (!grvRuntime || !config.value("raycastDungeon", true) || !grvRuntime->inChildScript())
 		return false;
 	const auto variables = grvRuntime->variables();
 	if (variables.size() <= 0x0f8 || variables[0x0f8] != 0x31)
 		return false;
 	const auto resource = grvRuntime->resolve(command.ref);
 	return resource && resource->archive == "MC" &&
-		resource->stem() == "mg_thru";
+		resource->stem() == "mg_thru" && grvRuntime->mazeCryptExit().has_value();
 }
 
 static void fadeGrateTraversalToBlack()
@@ -1845,17 +1850,51 @@ static void enterRaycasterAfterGrate()
 	forceUpdateCursor();
 }
 
+static bool exitBasementToCrypt()
+{
+	if (!grvRuntime || grvTransitionDepth || basementCapturePlaying)
+		return false;
+	const auto target = grvRuntime->mazeCryptExit();
+	if (!target) return false;
+
+	// Preserve the live parent, variables and call stack. A failed return
+	// must leave the parked maze usable, including its Escape menu.
+	auto next = *grvRuntime;
+	auto transition = next.follow(*target);
+	if (!transition)
+	{
+		consoleLogf("ENGINE", "Maze exit failed: {}", transition.error());
+		return false;
+	}
+	*grvRuntime = std::move(next);
+	ghostEntity = {};
+	pendingBasementPose.reset();
+	resetRaycastInput();
+	wavStop();
+	state.raycast.enabled = false;
+	state.raycast.showMapOverlay = false;
+	state.animation.reset();
+	state.transient_animation.reset();
+	state.transientVDX.reset();
+	grvHoldBlackFrame = false;
+	ShowCursor(TRUE);
+	refreshRendererForCurrentMode();
+	consoleLog("ENGINE", "Dungeon completed: returning to the scripted crypt");
+	applyGrvTransition(*transition);
+	return true;
+}
+
 static void ghostCaughtPlayer()
 {
     ghostEntity.queued=false;
     pendingBasementPose.reset();
-    // The demo has no exit yet. Keep MAZE parked: returning to SCRIPT here
-    // runs unrelated room dialogue and can expose another puzzle's SOLVE path.
+    // Capture only previews my.vdx. Only reaching the arch returns from MAZE.
     basementCapturePlaying=true;
     consoleLog("ENGINE","Ghost contact: death clip, then restart dungeon chase");
     resetRaycastInput();
     wavStop();
     state.raycast.enabled=false;
+    ShowCursor(TRUE); // balance initRaycaster before restarting the chase
     raycasterMenuOpen=false; grvGameMenuOpen=false;
     state.animation.reset(); state.transient_animation.reset();
     state.transientVDX.reset();
@@ -2190,11 +2229,26 @@ constexpr uint16_t kGrvGameMenuEntry = 0x17AB;
 constexpr uint16_t kGrvGameMenuLoop = 0x17D4;
 constexpr uint16_t kGrvGameMenuResume = 0x1C55;
 
+// The menu routes both Resume and LOADGAME through the same room table.
+// Retain the original transition if an unfamiliar script cannot re-enter MAZE.
+static bool restoreMazeAfterMenu(GrvTransition &transition, bool resume)
+{
+	if (!resume && !pendingBasementPose) return false;
+	if (grvRuntime->mazeCryptExit()) return true;
+	if (auto maze = grvRuntime->resumeSolvedMaze())
+	{
+		transition = std::move(*maze);
+		return true;
+	}
+	pendingBasementPose.reset();
+	raycasterMenuOpen = false;
+	return false;
+}
+
 void resumeParkedRaycaster()
 {
-	// SCRIPT.GRV has already restored the parked MAZE.GRV input loop. Suppress
-	// its obsolete 2D maze presentation and return to the exact raycaster state
-	// that was parked when the menu opened.
+	// The menu already restored MAZE. Suppress the 2D intro and retain
+	// the player's exact pose and the paused chase.
 	consoleLog("INPUT", "GRV menu Resume returning to parked raycaster");
 	musicStop();
 	redbookStop();
@@ -2251,7 +2305,7 @@ bool grvPointerClick(int x, int y)
 		startNewGame();
 		return true;
 	}
-	const auto transition = grvRuntime->follow(*target);
+	auto transition = grvRuntime->follow(*target);
 	if (!transition)
 	{
 		std::println(stderr, "WARNING: GRV target 0x{:04X}: {}", *target, transition.error());
@@ -2264,7 +2318,8 @@ bool grvPointerClick(int x, int y)
 		grvGameMenuOpen = false;
 		setGameplayMusicMix(true);
 	}
-	if (raycasterMenuOpen && menuResume)
+	const bool resumeChase = raycasterMenuOpen && menuResume;
+	if (restoreMazeAfterMenu(*transition, resumeChase) && resumeChase)
 	{
 		resumeParkedRaycaster();
 		return true;
@@ -2290,7 +2345,7 @@ bool grvEscapeAction()
 		consoleLog("INPUT", closeMenu
 			? "Escape closing GRV game menu"
 			: "Escape returning to GRV game menu");
-		const auto transition = grvRuntime->follow(target);
+		auto transition = grvRuntime->follow(target);
 		if (!transition)
 		{
 			std::println(stderr, "WARNING: GRV Escape target 0x{:04X}: {}",
@@ -2300,7 +2355,7 @@ bool grvEscapeAction()
 		if (closeMenu)
 		{
 			grvGameMenuOpen = false;
-			if (raycasterMenuOpen)
+			if (raycasterMenuOpen && restoreMazeAfterMenu(*transition, true))
 			{
 				resumeParkedRaycaster();
 				return true;

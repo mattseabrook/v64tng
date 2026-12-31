@@ -1251,6 +1251,45 @@ std::expected<GrvTransition, std::string> GrvRuntime::follow(uint16_t target)
 		std::move(videoCommands_), std::move(presentationCommands_), ended_};
 }
 
+std::optional<uint16_t> GrvRuntime::mazeCryptExit() const
+{
+	if (!parentScript_ || ended_ || !activeLoop_ ||
+		asciiLower(scriptPath_.filename().string()) != "maze.grv")
+		return std::nullopt;
+
+	// The similarly named mg_exit route leads back to the kitchen. Match
+	// the actual crypt ending (retail 04CC) before replacing navigation.
+	constexpr uint8_t ending[] = {
+		0x09, 0x53, 0x3c,       // my.vdx
+		0x07, 0x09, 0x3b, 0x50, // Stauf's 8_s_15
+		0x96, 0x8c, 0x30, 0xb6, // room 06
+		0x08, 0x35, 0x4c,       // background gu56
+		0x43, 0x00              // let SCRIPT.GRV select CR.GRV
+	};
+	const auto match = std::ranges::search(bytes_, ending);
+	if (match.empty() || match.begin() - bytes_.begin() > UINT16_MAX)
+		return std::nullopt;
+	return static_cast<uint16_t>(match.begin() - bytes_.begin());
+}
+
+std::optional<GrvTransition> GrvRuntime::resumeSolvedMaze()
+{
+	// SCRIPT.GRV maps room 05 to GRATE even for a parked maze. Only a
+	// raycaster resume or a validated companion save should take this path.
+	if (!parentScript_ || ended_ || variables_[0xf8] != 0x31 ||
+		asciiLower(scriptPath_.filename().string()) != "grate.grv")
+		return std::nullopt;
+	constexpr uint8_t solved[] = {0x96, 0xf8, 0xe1, 0x43, 0x02};
+	const auto match = std::ranges::search(bytes_, solved);
+	if (match.empty() || match.begin() - bytes_.begin() > UINT16_MAX)
+		return std::nullopt;
+	auto next = *this;
+	auto transition = next.follow(static_cast<uint16_t>(match.begin() - bytes_.begin()));
+	if (!transition || !next.mazeCryptExit()) return std::nullopt;
+	*this = std::move(next);
+	return std::move(*transition);
+}
+
 std::expected<GrvTransition, std::string> GrvRuntime::solvePuzzle()
 {
 	if (!parentScript_ || ended_ || !activeLoop_)

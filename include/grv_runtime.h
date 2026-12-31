@@ -157,6 +157,9 @@ public:
 	[[nodiscard]] std::expected<GrvTransition, std::string> follow(uint16_t target);
 	[[nodiscard]] std::expected<std::optional<GrvTransition>, std::string>
 		handleKey(uint8_t key);
+	// Native MAZE.GRV completion sequence, if the parked script supports it.
+	[[nodiscard]] std::optional<uint16_t> mazeCryptExit() const;
+	[[nodiscard]] std::optional<GrvTransition> resumeSolvedMaze();
 	// Development command; invoked only by the tilde console.
 	[[nodiscard]] std::expected<GrvTransition, std::string> solvePuzzle();
 	[[nodiscard]] std::optional<GrvResource> resolve(uint16_t ref) const;

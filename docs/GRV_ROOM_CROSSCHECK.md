@@ -247,7 +247,7 @@ Representative exact foyer evidence:
 ## Byte-identical rebuild status
 
 The generated `*.grv.asm` files retain every original instruction byte. The
-native C++23 implementation in `src/grv.cpp` validates listing offsets and
+native C++23 implementation in `grooviev1/grv.cpp` validates listing offsets and
 rebuilds the raw byte stream.
 `research/probes/grv/grv_roundtrip.cpp` has rebuilt all 23 supplied retail
 listings and compared each result byte-for-byte with its original GRV

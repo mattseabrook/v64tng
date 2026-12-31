@@ -15,7 +15,7 @@ Current release: **1.0.20261128.1**
 **Quick Navigation:**
 
 - **Want to play the new version?** → [Running the Game](#running-the-game)
-- **Make your own VDX file?** → [grooviev1 Tools](grooviev1/README.md)
+- **Browse assets, edit GRV scripts or create VDX files?** → [grooviev1 Tools](grooviev1/README.md)
 - **Building `v64tng.exe` source?** → [Quick Start Guide](#quick-start-guide)
 - **Build MS-DOS `V.EXE` from source** → [DOS `V.EXE` 1.30 NASM project](disassembly/V)
 - **Build Windows 9x `v32tng.exe` from source** → [Win32 `v32tng.exe` 1.02b1 NASM project](disassembly/v32tng)
@@ -26,8 +26,6 @@ Current release: **1.0.20261128.1**
 - [Disclaimer](#disclaimer)
 - [Usage](#usage)
   - [Running the Game](#running-the-game)
-    - [Win32 Asset Browser and GRV Editor](#win32-asset-browser-and-grv-editor)
-    - [GitHub and updates](#github-and-updates)
 - [Game Engine Architecture](#game-engine-architecture)
   - [RL](#rl)
   - [GJD](#gjd)
@@ -156,133 +154,11 @@ v64tng.exe !
 
 Direct launch detaches from the console and starts the game in the same
 process. Output redirected to files or pipes stays connected. For asset
-utilities, see [grooviev1](grooviev1/README.md#asset-inspection-and-extraction).
+utilities, see [grooviev1](grooviev1/README.md#win32-asset-browser-and-grv-editor).
 
 The engine must be placed in the original 7th Guest game directory alongside the game's data files (`.GJD`, `.RL`, etc.). It is compatible with all known releases of The 7th Guest, regardless of where purchased (Steam, GOG, original CD-ROM).
 
-During gameplay, **Escape** opens the in-game menu; from its main page, Escape
-resumes the game. This also applies after entering the cheat room selector or
-foyer through `SCRIPT.GRV`. The title screen retains its own New/Load/Quit
-controls. Gameplay uses an 80% music mix, reduced to 35% while PCM dialogue or
-effects play; menu music remains at 100%. These levels multiply the configured
-MIDI volume and do not change PCM volume.
-
-### Win32 Asset Browser and GRV Editor
-
-The native Win32 application exposes a top-level **Tools** menu. **Asset Browser**
-tab scans every matching T7G `.RL`/`.GJD` pair in a selected folder, combines
-them into one sortable and filterable catalog, and displays the archive,
-resource type, offset, and size. Double-click a `.VDX` entry to open it in the
-existing **VDX Info** tab, where its bitmap, palette, delta frames, and audio
-chunks can be inspected and played with Previous, Play/Pause, Stop, and Next.
-Right-click any catalog row and choose **Save VDX As...** (or **Save Resource
-As...**) to copy exactly that RL-indexed byte range from its GJD archive to a
-chosen file. Export does not decode, normalize, or re-encode the resource.
-
-The Tools window supports edge/corner resizing and maximize. The fullscreen
-button has been removed; **F11** remains available to fill the current monitor.
-**Escape** exits Tools fullscreen and restores
-its previous placement. In VDX Info, drag the dividers to size the preview,
-bitmap details, palette/delta area, and audio table. Double-click a divider to
-reset it. The preview scales with its aspect ratio preserved, and all tabs use
-compact 9-point Segoe UI with DPI scaling. Table columns remain manually
-resizable; Tab/Shift+Tab navigate the controls.
-
-**Alpha Mode** in the VDX preview keeps only pixels written by the selected
-frame. The square beside it selects transparent, magenta (#FF00FF), blue
-(#0000FF), or green (#00FF00). Transparency appears as a checkerboard in the
-preview and is saved as actual PNG alpha. This extracts encoded delta writes,
-with no automatic actor segmentation: rewritten background tiles remain, still frames are
-fully opaque, and duplicate or palette-only frames are empty in Alpha Mode.
-
-**Brush** beside Alpha Mode enables alpha and pauses playback. Click or hold
-left-drag over missing areas to reveal the fully decoded frame's original RGB.
-The size button selects a square brush of 1, 4, 8, 16, or 32 source pixels.
-Right-click/drag marks pixels as background; Shift-right-drag restores the
-original delta mask at the brush location;
-**Reset Brush** clears all corrections on the current frame. Corrections stay
-with their individual frames while navigating the clip and are included in
-both PNG export actions when Alpha Mode is on. Masks autosave after each stroke,
-after Reset Brush, and once per second during painting. Reopening the same clip
-reloads its edits, including when opened from a GJD archive. Projects live in
-`.\ActorMasks\<content-key>\`: a source VDX snapshot plus
-versioned `.vdxmask` files containing complete masks and editable overrides.
-The status bar shows the save location. A save failure retains edits in memory
-and blocks changing clips or closing Tools until saving succeeds.
-See [mask project format and actor recovery design](docs/ACTOR_MASK_PROJECTS.md).
-Choose the transparent background for RGBA samples. Brushing restores opacity;
-it does not remove background colour already blended into the source actor.
-
-**Save Frame...** exports the displayed frame at its native resolution.
-With Alpha Mode off, indexed VDX frames are saved as indexed PNGs preserving
-all 256 palette entries and the exact pixel indices. Transparent RGBA exports
-preserve original RGB beneath transparent pixels as well. PNG writing performs
-no quantization, gamma conversion, resizing, or alpha premultiplication.
-**Dump PNGs...** asks for a parent folder and creates a folder named after the
-VDX, containing `00000.png`, `00001.png`, and so on, including duplicate frames
-to preserve sequence timing. Choose a new destination if that folder already
-exists. With Alpha Mode off, both actions export the complete composited frames.
-Previous/Next and chunk-row selection stop playback at the selected frame;
-Play/Pause uses the VDX timing and resumes audio from that frame. Stop returns
-to frame zero; reaching the end holds the final frame.
-
-**Tools -> GRV Editor** scans the same asset root for `.GRV` files, sorts them
-alphabetically, selects `SCRIPT.GRV` by default, and decompiles the selected
-file directly from its real bytes into an editable in-memory assembly listing.
-Its scene pane resolves the input loop's packed RL/GJD VDX reference, decodes
-the animation, and draws the real GRV hotspot rectangles over the original
-640x320 frame on a 640x480 coordinate canvas. Because one loop can serve
-several views, a separate scene selector exposes the statically reachable VDX
-candidates rather than asserting a false one-loop/one-scene mapping. Input
-loops, scene candidates, and frames can be selected or played without
-launching the game.
-
-Right-click a script and choose **Decompile...** to save a `.grv.asm` listing,
-or use **Assemble As...** to reconstruct a `.GRV` from the listing's raw-byte
-column. The current assembler is deliberately lossless rather than symbolic:
-editing raw instruction bytes is authoritative; changing only mnemonic text
-does not yet relocate branches or rewrite operands.
-
-When `SCRIPT.GRV` exists beside the executable, that directory is cataloged
-automatically. A development checkout also recognizes a local `T7G`
-subdirectory. The browser uses only the T7G RL/GJD and VDX decoders; the
-Clandestiny code supplied for UI study did not introduce Groovie 2 resource or
-playback behavior.
-
-### GitHub and updates
-
-The game window's **Help** menu contains **About**, a separator, **GitHub**,
-another separator, and **Check for Updates...**. **GitHub** opens the project
-repository in your default browser.
-
-**Check for Updates...** reads the official public GitHub releases and shows
-the newest release's title, version, publication date, author, complete release
-notes and asset links in a selectable, formatted text box. Headings, emphasis,
-lists and code are formatted locally; images appear as captions and links.
-**View on GitHub** opens the original release page. Checks and downloads run
-in the background, with download progress and cancellation.
-
-Versions are compared numerically using `major.minor.YYYYMMDD.build`, accepting
-bare, `v` and `v.` tag prefixes. Published prereleases are included because the
-project's existing public builds use that channel. Equal or older versions are
-never installed.
-
-When a newer version is available, choose **Download and Restart**. The updater
-downloads that release's `v64tng.exe`, checks its published SHA-256, byte length,
-Windows x64 format and version resource, and prepares a private directory beside
-the installed EXE. The game then shuts down normally. A temporary copy of the
-same EXE waits for shutdown, replaces the executable in place with a backup,
-and restarts with the existing game arguments and working directory. A game
-opened through the launcher reopens directly without another launcher prompt. The backup is
-removed after the replacement's launcher or game window acknowledges startup.
-If replacement or startup fails, it attempts to restore and reopen the previous
-version and reports any recovery failure explicitly. Settings and game assets
-are preserved; an in-progress game is not transferred between processes.
-
-The install directory must permit in-place updates. Permission, network and
-download validation failures are reported rather than bypassed. Windows HTTPS,
-cryptography and Rich Edit APIs are used from C++; no additional installer,
-browser runtime, scripting language or separately distributed helper is needed.
+For the original point-and-click dungeon, set `"raycastDungeon": false` in `config.json` before starting the game. The default (`true`) enables the real-time chase. Walk through the amber arch at the end of the maze to enter the crypt and play the coffin puzzle.
 
 # Game Engine Architecture
 
@@ -470,10 +346,10 @@ inline expressions through `resolve_interpolated_grv_video_resource` at
 
 Generated research artifacts are:
 
-- [`include/grv.h`](include/grv.h) and [`src/grv.cpp`](src/grv.cpp): native
+- [`include/grv.h`](include/grv.h) and [`grooviev1/grv.cpp`](grooviev1/grv.cpp): native
   C++23 bounded decoder, RL reference resolver, input-loop/hotspot model,
   lossless assembly listing writer, and raw-column rebuilder;
-- [`src/grv_editor.cpp`](src/grv_editor.cpp): live Win32 GRV editor, VDX scene
+- [`grooviev1/grv_editor.cpp`](grooviev1/grv_editor.cpp): live Win32 GRV editor, VDX scene
   resolver, hotspot overlay, playback controls, and decompile/assemble dialogs;
 - [`research/probes/grv/grv_roundtrip.cpp`](research/probes/grv/grv_roundtrip.cpp):
   standalone native regression test for the entire retail corpus;
@@ -1125,8 +1001,8 @@ creates the encoded `OPEN HOUSE` save description, and also sets `0x107` to
 ### GRV C++23 implementation
 
 The lossless research/disassembly layer is in
-[`include/grv.h`](include/grv.h), [`src/grv.cpp`](src/grv.cpp), and
-[`src/grv_editor.cpp`](src/grv_editor.cpp). The native game runtime is
+[`include/grv.h`](include/grv.h), [`grooviev1/grv.cpp`](grooviev1/grv.cpp), and
+[`grooviev1/grv_editor.cpp`](grooviev1/grv_editor.cpp). The native game runtime is
 [`include/grv_runtime.h`](include/grv_runtime.h) and
 [`src/grv_runtime.cpp`](src/grv_runtime.cpp).
 
@@ -1266,7 +1142,7 @@ earlier v64tng behavior where the first `T` exposed the complete answer.
 
 Grate trace `20260903-225430` verifies all 21 player moves, the final scripted
 swap, the `v[0F8h] = 31h` completion write, and `RETURNSCRIPT 02h`. The native
-basement entry begins with `MC/mg_thru.vdx`; v64tng preserves that traversal,
+basement entry begins with `MC/mg_thru.vdx`; with `raycastDungeon` enabled, v64tng preserves that traversal,
 fades its final frame to black, and then initializes the replacement raycaster.
 The original sequence would next play `GAMWAV/8_s_11.vdx` followed by
 `MC/m_ghostb.vdx` (the basement ghost lady), but those events are intentionally
@@ -1278,8 +1154,10 @@ of separation). At the map's entrance boundary it uses the rear side of the
 adjoining corridor. She pursues along walkable corridors at six units per
 second with the default controls, so walking can outrun her. Contact within
 0.55 units kills the player, plays `MC/my.vdx`, and restarts the dungeon
-chase at the entrance. This demo has no exit yet. The native maze script stays
-parked, including during capture; movement characters and mouse clicks cannot
+chase at the entrance. Walk into the lit arch at the far end of the route to
+resume the original maze ending and enter the crypt. The game starts the
+coffin puzzle if it is still unsolved. During the chase and ghost capture,
+the native maze script stays parked; movement characters and mouse clicks cannot
 advance it, and `SOLVE` is blocked in the dungeon. Opening the console pauses
 the chase.
 

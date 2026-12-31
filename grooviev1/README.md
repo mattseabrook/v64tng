@@ -1,9 +1,14 @@
 # grooviev1
 
-Standalone Groovie v1 media toolkit for The 7th Guest pipeline. It combines a
+On Windows, run `grooviev1.exe` without arguments to open the
+[Asset Browser](#win32-asset-browser-and-grv-editor). Choose **GRV Editor...**
+from its menu to work with scripts. Pass a command to use the CLI.
+Linux and macOS builds retain their CLI and show help when started without arguments.
+
+GroovieV1 is a standalone media toolkit for The 7th Guest. It combines a
 VDX encoder with RL/GJD archive, GRV script, Classic Mac resource, and
 SPHINX.FNT font utilities. Windows, Linux and macOS command-line builds share
-the same media implementations. GRV tooling shares the engine decoder.
+the same media implementations. The GUI and CLI share the same GRV decoder and assembler.
 
 Current scope:
 - Inspects VDX files and archives and exports cursors, frames, audio and video.
@@ -23,8 +28,6 @@ GRV scripts can now be disassembled and rebuilt from their authoritative hex
 byte columns. This is a byte-listing assembler, not a compiler for mnemonic
 operands or automatic branch relocation.
 
-Gameplay and mod-content acceptance are human work; no automated test harnesses
-are maintained here. The platform build changes have not been built or tested.
 The original-engine disassemblies each retain their own `build.sh` byte-identity
 gate. Recovery of all known DOS function roles is not a promise that every
 possible mod or every platform behavior is supported.
@@ -183,6 +186,7 @@ host target; it does not build all three operating systems in one invocation.
 
 ## Usage
 
+- [Win32 Asset Browser and GRV Editor](#win32-asset-browser-and-grv-editor)
 - [Equivalent command and option spellings](#equivalent-command-and-option-spellings)
 - [Asset inspection and extraction](#asset-inspection-and-extraction)
 - [File and output rules](#file-and-output-rules)
@@ -199,6 +203,85 @@ Windows executable in `grooviev1/build/`; use
 `./grooviev1/build/grooviev1-native` or the platform-specific output on Linux
 and macOS. The Python helpers require Python 3. `frames.py extract`/`encode`
 also require Pillow; help and `frames.py compare` do not.
+
+### Win32 Asset Browser and GRV Editor
+
+Double-click `grooviev1.exe` or run it without arguments. The same Windows
+executable runs commands such as `grooviev1.exe --help` in the terminal.
+Only the GUI detaches from the console.
+
+Choose **Open Folder...** to select a T7G installation. The initial folder
+is the working directory when it contains `SCRIPT.GRV`, otherwise its `T7G`
+subdirectory if present. You can also select a folder containing just scripts.
+
+The **Asset Browser** groups resources by RL/GJD archive. Filter by name,
+expand the tree to inspect VDX headers, chunks, palettes and bytes, and
+right-click a property to copy its value. Right-click a resource and choose
+**Save Resource As...** to copy the exact indexed bytes. Double-click a VDX
+resource to open **VDX Info**. The **Cursors** tab extracts animations from
+`ROB.GJD` into `ROB_GJD` in the working directory.
+
+Press **F11** to fill the current monitor and **Escape** to restore the
+previous window placement. In VDX Info, drag the dividers to size the preview,
+bitmap details, palette/delta area, and audio table. Double-click a divider to
+reset it. The preview scales with its aspect ratio preserved, and all tabs use
+compact 9-point Segoe UI with DPI scaling. Table columns remain manually
+resizable. Tab and Shift+Tab navigate the controls.
+
+**Alpha Mode** in the VDX preview keeps only pixels written by the selected
+frame. The square beside it selects transparent, magenta (#FF00FF), blue
+(#0000FF), or green (#00FF00). Transparency appears as a checkerboard in the
+preview and is saved as actual PNG alpha. This extracts encoded delta writes,
+with no automatic actor segmentation: rewritten background tiles remain, still frames are
+fully opaque, and duplicate or palette-only frames are empty in Alpha Mode.
+
+**Brush** beside Alpha Mode enables alpha and pauses playback. Click or hold
+left-drag over missing areas to reveal the fully decoded frame's original RGB.
+The size button selects a square brush of 1, 4, 8, 16, or 32 source pixels.
+Right-click/drag marks pixels as background; Shift-right-drag restores the
+original delta mask at the brush location;
+**Reset Brush** clears all corrections on the current frame. Corrections stay
+with their individual frames while navigating the clip and are included in
+both PNG export actions when Alpha Mode is on. Masks autosave after each stroke,
+after Reset Brush, and once per second during painting. Reopening the same clip
+reloads its edits, including when opened from a GJD archive. Projects live in
+`.\ActorMasks\<content-key>\`: a source VDX snapshot plus
+versioned `.vdxmask` files containing complete masks and editable overrides.
+The status bar shows the save location. A save failure retains edits in memory
+and blocks changing clips or closing GroovieV1 until saving succeeds.
+See [mask project format and actor recovery design](../docs/ACTOR_MASK_PROJECTS.md).
+Choose the transparent background for RGBA samples. Brushing restores opacity;
+it does not remove background colour already blended into the source actor.
+
+**Save Frame...** exports the displayed frame at its native resolution.
+With Alpha Mode off, indexed VDX frames are saved as indexed PNGs preserving
+all 256 palette entries and the exact pixel indices. Transparent RGBA exports
+preserve original RGB beneath transparent pixels as well. PNG writing performs
+no quantization, gamma conversion, resizing, or alpha premultiplication.
+**Dump PNGs...** asks for a parent folder and creates a folder named after the
+VDX, containing `00000.png`, `00001.png`, and so on, including duplicate frames
+to preserve sequence timing. Choose a new destination if that folder already
+exists. With Alpha Mode off, both actions export the complete composited frames.
+Previous/Next and chunk-row selection stop playback at the selected frame;
+Play/Pause uses the VDX timing and resumes audio from that frame. Stop returns
+to frame zero; reaching the end holds the final frame.
+
+The **GRV Editor** scans the selected folder for `.GRV` files, sorts them
+alphabetically, selects `SCRIPT.GRV` by default, and decompiles the selected
+file directly from its real bytes into an editable in-memory assembly listing.
+Its scene pane resolves the input loop's packed RL/GJD VDX reference, decodes
+the animation, and draws the real GRV hotspot rectangles over the original
+640x320 frame on a 640x480 coordinate canvas. Because one loop can serve
+several views, a separate scene selector exposes the statically reachable VDX
+candidates for that loop. Input
+loops, scene candidates, and frames can be selected or played without
+launching the game.
+
+Right-click a script and choose **Decompile...** to save a `.grv.asm` listing,
+or use **Assemble As...** to reconstruct a `.GRV` from the listing's raw-byte
+column. Edit the hex bytes to change instructions. Editing only mnemonic
+text leaves the bytes unchanged. Changing folders closes the editor and
+prompts you before discarding unsaved edits.
 
 ### Equivalent command and option spellings
 
@@ -559,7 +642,7 @@ from exported frame 0001. Existing files may be overwritten.
 
 `raw` and `video` cannot be combined. The previously documented CLI `alpha`
 argument was never implemented and now reports an explicit error. Use the
-v64tng Tools window's **Alpha Mode** for transparent PNG exports. For portable
+GroovieV1 preview's **Alpha Mode** for transparent PNG exports. For portable
 lossless indexed PNG editing/re-encoding, use
 [Groovie's indexed workflow](#lossless-source-material-round-trip).
 
@@ -916,7 +999,7 @@ short/long spellings listed above.
 `main.cpp` implements encoding, archive and font commands; `indexed_commands.h`
 implements the IDX/PAL workflow. `frames.py` supplies indexed-PNG conversion
 and media comparison. `mac_resources.py` handles MacBinary resource maps.
-GRV commands link `../src/grv.cpp` and `../src/rl.cpp` with headers in
+GRV commands link `grv.cpp` and `../src/rl.cpp` with headers in
 `../include`; decoder corrections therefore reach the toolkit and the engine.
 C++23 is required, including standard library `format` and `expected` support.
 Image-sequence encoding uses `magick`. Pillow in `frames.py` handles the

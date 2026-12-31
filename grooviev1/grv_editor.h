@@ -4,6 +4,6 @@
 #include <windows.h>
 
 void ShowGrvEditor(HWND parent);
-void CloseGrvEditor();
+bool CloseGrvEditor();
 
 #endif // GRV_EDITOR_H

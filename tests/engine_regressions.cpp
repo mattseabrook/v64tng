@@ -1,4 +1,6 @@
 #include "assets.h"
+#include "basement.h"
+#include <cstdlib>
 #include "binary_file.h"
 #include "console_log.h"
 #include "bitmap.h"
@@ -268,6 +270,71 @@ void testHotspotGeometry(const std::filesystem::path &root)
     consoleLogLazy("GRV_TRACE", [&] { evaluated = true; return std::string{"unused"}; });
     assert(!evaluated);
 }
+void testDungeonExit()
+{
+    // A single wall separates the two ends. The spawn side must never win.
+    std::vector<std::pair<int,int>> queue;
+    std::array<std::array<int, MAP_COLS>, MAP_ROWS> distance{};
+    for (int y = 0; y < MAP_ROWS; ++y)
+        for (int x = 0; x < MAP_COLS; ++x)
+            if (basementMap[y][x] == 0xf0) {
+                queue.emplace_back(x, y);
+                distance[y][x] = 1;
+            }
+    assert(queue.size() == 1);
+    int exits = 0;
+    for (size_t i = 0; i < queue.size(); ++i) {
+        const auto [x,y] = queue[i];
+        if (atCryptExit(x + 0.5f, y + 0.5f)) {
+            assert(distance[y][x] > 300);
+            assert(basementMap[y][x-1] == cryptArchFirst + y - cryptWallY);
+            assert(!atCryptExit(x - 1.5f, y + 0.5f));
+            ++exits;
+        }
+        for (auto [nx,ny] : {std::pair{x-1,y}, {x+1,y}, {x,y-1}, {x,y+1}}) {
+            if (nx < 0 || nx >= MAP_COLS || ny < 0 || ny >= MAP_ROWS ||
+                basementMap[ny][nx] || distance[ny][nx]) continue;
+            distance[ny][nx] = distance[y][x] + 1;
+            queue.emplace_back(nx, ny);
+        }
+    }
+    assert(exits == 3);
+}
+
+// Optional retail integration. Only the temporary directory receives saves.
+void testRetailDungeon(const std::filesystem::path &root, const std::filesystem::path &source)
+{
+    const auto dir = root / "dungeon";
+    std::filesystem::create_directory(dir);
+    // GETCD checks for both discs when returning from the game menu.
+    for (auto marker : {"B.GJD", "AT.GJD"}) std::ofstream{dir / marker};
+    for (auto name : {"SCRIPT.GRV", "GRATE.GRV", "MAZE.GRV", "CR.GRV"})
+        std::filesystem::copy_file(source / name, dir / name);
+    for (auto mode : {GrvHotspotConvention::Dos, GrvHotspotConvention::Windows}) {
+        auto vm = GrvRuntime::load(dir / "SCRIPT.GRV", dir, GrvSaveConvention::Auto,
+            CellPuzzle::Flavor::Dos, mode).value();
+        assert(vm.follow(0x1700) && !vm.resumeSolvedMaze());
+        assert(vm.solvePuzzle() && vm.activeLoop() == 0x44);
+        auto checkExit = [](GrvRuntime maze) {
+            assert(maze.mazeCryptExit() == 0x04cc);
+            auto result = maze.follow(*maze.mazeCryptExit());
+            assert(result && !result->ended && maze.activeLoop() == 0x159);
+            assert(maze.variables()[0x8d] == 6 && maze.variables()[0xf4] != 49);
+            assert(!maze.mazeCryptExit());
+        };
+        checkExit(vm);
+        auto original = vm;
+        auto forward = original.activateAt(320, 160, 640, 320);
+        assert(forward && original.follow(*forward) && original.activeLoop() != 0x44);
+        assert(vm.follow(vm.topBarTarget().value()) && vm.activeLoop() == 0x17d4);
+        auto menu = vm;
+        assert(vm.follow(0x1c55) && vm.resumeSolvedMaze());
+        checkExit(vm);
+        assert(menu.follow(0x2156) && menu.follow(0x0287) && menu.resumeSolvedMaze());
+        checkExit(menu);
+    }
+}
+
 void testFiles(const std::filesystem::path &root)
 {
     writeFile(root / "MiXeD.DAT", std::array<uint8_t, 3>{1, 2, 3});
@@ -296,5 +363,10 @@ int main(int argc, char **argv)
     testFade(); std::cout << "Fades: rounding and in-place parity passed\n";
     testInputCache(root); std::cout << "VM: cache invalidation, copied runtime and concurrent resource reads passed\n";
     testHotspotGeometry(root); std::cout << "Hotspots: inclusive and inverted boundaries passed for both conventions; lazy logging gate passed\n";
+    testDungeonExit(); std::cout << "Dungeon: crypt reachable only on the far side of the entrance wall\n";
+    if (const char *assets = std::getenv("T7G_TEST_ASSETS")) {
+        testRetailDungeon(root, assets);
+        std::cout << "Dungeon: original navigation, crypt, resume and reload passed\n";
+    }
     testFiles(root); std::cout << "Files: case index, root invalidation and bounded reads passed\n";
 }

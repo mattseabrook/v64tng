@@ -1,7 +1,7 @@
 #include "grv_editor.h"
 
 #include "assets.h"
-#include "audio.h"
+#include "preview_audio.h"
 #include "grv.h"
 #include "rl.h"
 #include "vdx.h"
@@ -22,10 +22,10 @@
 
 namespace {
 
-constexpr wchar_t kEditorClass[] = L"v64tngGrvEditor";
-constexpr wchar_t kPreviewClass[] = L"v64tngGrvPreview";
+constexpr wchar_t kEditorClass[] = L"GroovieV1GrvEditor";
+constexpr wchar_t kPreviewClass[] = L"GroovieV1GrvPreview";
 constexpr UINT_PTR kPlaybackTimer = 0x475256;
-constexpr UINT kPlaybackIntervalMs = 67;
+PreviewAudio previewAudio;
 
 enum ControlId : int {
     ID_GRV_LIST = 5100,
@@ -167,7 +167,7 @@ void stopPlayback(bool reset)
 {
     g_playing = false;
     KillTimer(g_window, kPlaybackTimer);
-    wavStop();
+    previewAudio.stop();
     SetWindowTextW(g_playButton, L"Play");
     if (reset) {
         g_frame = 0;
@@ -274,11 +274,18 @@ void populateLoops()
     }
 }
 
+bool discardEdits();
+
 void loadSelectedGrv()
 {
     const int selected = static_cast<int>(SendMessageW(g_list, LB_GETCURSEL, 0, 0));
     if (selected < 0 || static_cast<size_t>(selected) >= g_grvFiles.size())
         return;
+    if (g_program && !discardEdits()) {
+        const auto previous = std::ranges::find(g_grvFiles, g_program->sourcePath);
+        SendMessageW(g_list, LB_SETCURSEL, previous - g_grvFiles.begin(), 0);
+        return;
+    }
     stopPlayback(true);
     try {
         g_program = decodeGrv(g_grvFiles[static_cast<size_t>(selected)], g_resourceNames);
@@ -313,7 +320,7 @@ std::optional<std::filesystem::path> saveDialog(
     dialog.nMaxFile = static_cast<DWORD>(filename.size());
     dialog.lpstrTitle = title;
     dialog.lpstrDefExt = extension;
-    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetSaveFileNameW(&dialog))
         return std::nullopt;
     return std::filesystem::path(filename.data());
@@ -357,14 +364,29 @@ void assembleAs()
         file.write(reinterpret_cast<const char*>(bytes.data()),
             static_cast<std::streamsize>(bytes.size()));
         file.close();
+        if (!file) throw std::runtime_error("Cannot write " + destination->string());
+        SendMessageW(g_edit, EM_SETMODIFY, FALSE, 0);
         setStatus(std::format("Assembled {} bytes to {}", bytes.size(), destination->string()));
     } catch (const std::exception& error) {
         MessageBoxA(g_window, error.what(), "GRV assembly failed", MB_ICONERROR);
     }
 }
 
+bool discardEdits()
+{
+    return !SendMessageW(g_edit, EM_GETMODIFY, 0, 0) ||
+        MessageBoxW(g_window, L"Discard the changes in the assembly editor?",
+            L"GRV Editor", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
+
 void scanGrvFiles()
 {
+    stopPlayback(true);
+    g_program.reset();
+    g_vdx.reset();
+    SetWindowTextW(g_edit, L"");
+    SendMessageW(g_loopCombo, CB_RESETCONTENT, 0, 0);
+    SendMessageW(g_sceneCombo, CB_RESETCONTENT, 0, 0);
     g_grvFiles.clear();
     SendMessageW(g_list, LB_RESETCONTENT, 0, 0);
     std::error_code error;
@@ -389,6 +411,16 @@ void scanGrvFiles()
         loadSelectedGrv();
     } else {
         setStatus("No GRV files found in " + assetRoot().string());
+    }
+}
+
+void reloadScripts()
+{
+    try {
+        g_resourceNames = loadGrvResourceNames(assetRoot());
+        scanGrvFiles();
+    } catch (const std::exception& error) {
+        setStatus(error.what());
     }
 }
 
@@ -544,6 +576,7 @@ LRESULT CALLBACK EditorProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 {
     switch (message) {
     case WM_CREATE: {
+        g_window = window;
         g_list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTBOXW, nullptr,
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(ID_GRV_LIST), nullptr, nullptr);
@@ -578,10 +611,10 @@ LRESULT CALLBACK EditorProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         g_codeFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
             FIXED_PITCH | FF_MODERN, L"Consolas");
+        SendMessageW(g_edit, EM_SETLIMITTEXT, 0, 0);
         SendMessageW(g_edit, WM_SETFONT, reinterpret_cast<WPARAM>(g_codeFont), TRUE);
         SendMessageW(g_list, WM_SETFONT, reinterpret_cast<WPARAM>(g_codeFont), TRUE);
-        g_resourceNames = loadGrvResourceNames(assetRoot());
-        scanGrvFiles();
+        reloadScripts();
         layout(window);
         return 0;
     }
@@ -637,8 +670,7 @@ LRESULT CALLBACK EditorProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             return 0;
         case ID_RELOAD:
-            g_resourceNames = loadGrvResourceNames(assetRoot());
-            scanGrvFiles();
+            if (discardEdits()) reloadScripts();
             return 0;
         case ID_SAVE_ASM:
         case ID_DECOMPILE_CONTEXT:
@@ -649,12 +681,14 @@ LRESULT CALLBACK EditorProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         case ID_PREVIOUS_FRAME:
             if (g_vdx && !g_vdx->frameData.empty()) {
+                stopPlayback(false);
                 g_frame = g_frame == 0 ? g_vdx->frameData.size() - 1 : g_frame - 1;
                 InvalidateRect(g_preview, nullptr, FALSE);
             }
             return 0;
         case ID_NEXT_FRAME:
             if (g_vdx && !g_vdx->frameData.empty()) {
+                stopPlayback(false);
                 g_frame = (g_frame + 1) % g_vdx->frameData.size();
                 InvalidateRect(g_preview, nullptr, FALSE);
             }
@@ -665,17 +699,17 @@ LRESULT CALLBACK EditorProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (g_playing) {
                 g_playing = false;
                 KillTimer(g_window, kPlaybackTimer);
-                wavPause();
+                previewAudio.stop();
                 SetWindowTextW(g_playButton, L"Play");
             } else {
                 if (g_frame + 1 >= g_vdx->frameData.size())
                     g_frame = 0;
                 g_playing = true;
-                SetTimer(g_window, kPlaybackTimer, kPlaybackIntervalMs, nullptr);
-                if (g_frame == 0 && !g_vdx->audioData.empty())
-                    wavPlay(std::span<const uint8_t>(g_vdx->audioData));
-                else
-                    wavResume();
+                const double rate = previewRate(*g_vdx);
+                SetTimer(g_window, kPlaybackTimer, static_cast<UINT>(1000.0 / rate + 0.5), nullptr);
+                const auto offset = std::min(g_vdx->audioData.size(),
+                    static_cast<size_t>(g_frame * 22050.0 / rate));
+                previewAudio.play(g_window, std::span(g_vdx->audioData).subspan(offset));
                 SetWindowTextW(g_playButton, L"Pause");
             }
             return 0;
@@ -696,7 +730,7 @@ LRESULT CALLBACK EditorProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
     case WM_CLOSE:
-        DestroyWindow(window);
+        if (discardEdits()) DestroyWindow(window);
         return 0;
     case WM_DESTROY:
         stopPlayback(false);
@@ -731,7 +765,7 @@ void registerClasses(HINSTANCE instance)
     editor.style = CS_HREDRAW | CS_VREDRAW;
     editor.lpfnWndProc = EditorProc;
     editor.hInstance = instance;
-    editor.hIcon = LoadIconW(instance, IDI_APPLICATION);
+    editor.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     editor.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     editor.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     editor.lpszClassName = kEditorClass;
@@ -749,16 +783,20 @@ void ShowGrvEditor(HWND parent)
     }
     const HINSTANCE instance = GetModuleHandleW(nullptr);
     registerClasses(instance);
+    MONITORINFO monitor{sizeof(monitor)};
+    GetMonitorInfoW(MonitorFromWindow(parent, MONITOR_DEFAULTTONEAREST), &monitor);
+    const auto& work = monitor.rcWork;
     g_window = CreateWindowExW(WS_EX_APPWINDOW, kEditorClass,
-        L"v64tng — GRV Editor", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-        CW_USEDEFAULT, CW_USEDEFAULT, 1550, 920, parent, nullptr, instance, nullptr);
+        L"GroovieV1 — GRV Editor", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+        work.left, work.top, std::min(1550L, work.right - work.left),
+        std::min(920L, work.bottom - work.top), parent, nullptr, instance, nullptr);
     if (!g_window)
         MessageBoxW(parent, L"Could not create the GRV Editor window.",
             L"GRV Editor", MB_ICONERROR);
 }
 
-void CloseGrvEditor()
+bool CloseGrvEditor()
 {
-    if (g_window)
-        DestroyWindow(g_window);
+    if (g_window) SendMessageW(g_window, WM_CLOSE, 0, 0);
+    return !g_window;
 }

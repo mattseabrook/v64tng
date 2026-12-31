@@ -100,6 +100,8 @@ void load_config(const std::string &filename)
 	// through either Vulkan or DirectX; stale keys must not survive migrations.
 	config.erase("renderMode");
 	config.erase("devMode");
+	if (!config["raycastDungeon"].is_boolean())
+		config["raycastDungeon"] = defaults.at("raycastDungeon");
 	std::string rendererName = config.value("renderer", std::string{"Vulkan"});
 	for (char& ch : rendererName)
 		ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));

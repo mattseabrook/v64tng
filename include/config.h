@@ -32,6 +32,7 @@ constexpr const char *default_config = R"({
     "midiVolume": 100,
     "soundFont": "default.sf2",
     "mlookSensitivity": 50,
+    "raycastDungeon": true,
     "raycastFov": 90,
     "raycastSupersample": 4,
     "raycastMegatextureResidentHeight": 256

@@ -2,7 +2,7 @@
 
 These files were generated from the 23 commercial GRV files in `T7G/`. GRV
 decoding and rebuilding now live in the engine's native C++23
-`include/grv.h`/`src/grv.cpp`; the exploratory Python tools have been retired.
+`include/grv.h`/`grooviev1/grv.cpp`; the exploratory Python tools have been retired.
 Open **Tools -> GRV Editor** to decompile any real script in memory or save a
 listing with the script-list context menu.
 
@@ -20,7 +20,7 @@ whole-corpus regression test on Linux:
 ```sh
 clang++ -std=c++23 -O2 -Iinclude \
   research/probes/grv/grv_roundtrip.cpp \
-  src/grv.cpp src/rl.cpp \
+  grooviev1/grv.cpp src/rl.cpp \
   -o /tmp/grv_roundtrip
 /tmp/grv_roundtrip T7G
 ```

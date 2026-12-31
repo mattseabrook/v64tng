@@ -17,7 +17,7 @@ integration gaps remained and have now been changed:
 | --- | --- | --- |
 | Opcode `42h` always used DOS policy, although `CellPuzzle` already contained Windows branches. | Added a policy parameter to `GrvRuntime::load`, stored it in the VM, and passed it to `CellPuzzle::search`. Main-menu initialization reads `grvMicroscopePolicy`; defaults and shipped config use `dos`. | `"grvMicroscopePolicy": "windows"` selects Windows board normalization, direct/ranked threshold, and deterministic ties. Save format detection remains independent. |
 | A no-move result left `v[0..3]` untouched. Scripts can overwrite those variables between searches; they are not the solver's native selection globals. | Added `lastMicroscopeMove_` outside the variable/save block. Successful searches update it; every non-error search writes its source/destination coordinates back to `v[0..3]`. | A no-move result returns the stored selection. The DOS wrapper at `05F08` reads `E8FF/E901` after search regardless of whether a new move was selected. Initial modern selection is cell zero to cell zero. |
-| Shared disassembly printed the microscope operand as generic `value`. | Opcode `42h` now names it `mode` in `src/grv.cpp`. | Engine/toolkit listings identify the recovered strategy operand; byte encoding is unchanged. |
+| Shared disassembly printed the microscope operand as generic `value`. | Opcode `42h` now names it `mode` in `grooviev1/grv.cpp`. | Engine/toolkit listings identify the recovered strategy operand; byte encoding is unchanged. |
 | Audit classified the Windows abort entry as fully implemented. | Changed it to `partial-integration` and explained the absent host caller. | Inventory no longer equates internal flag checks with native interactive abort support. |
 | Engine audit still had the previous Mac count and omitted the recovered display routine. | Updated verified-role records from 204 to 205; added `ensure_8bit_display` as a platform reference. | Native identification progress remains distinct from engine compatibility. Jump-table coverage remains 55/80. |
 
@@ -85,7 +85,7 @@ or a completeness score for the whole engine.
 | Cursor recovery | `src/cursor.cpp` supplies decompression, palette/frame bounds and creation/read error handling; host cursor/rendering replaces software saved-under and palette translation. | No reproduction of DOS bank switching, half-resolution drawing ABI, or native mouse interrupt driver. |
 | GRV control flow | Bounded instruction handling and `LOADSCRIPT` filename handling; parent script return address/stack checkpoint and child locals are retained. | Unidentified opcodes are not filled in from speculative names. |
 | Resource/media mappings | Archive lookup, resource reads, named/reference VDX operations and song commands map to existing engine subsystems. | A mapped role does not imply all Mac/CD-i container/media compatibility. |
-| RL filename spelling | Preceding research pass changed `src/grv.cpp` to resolve the complete RL basename case-insensitively, including lowercase Mac extraction names, and reject ambiguous matches. | This fixes resource-name loading, not direct playback from MacBinary/resource forks. |
+| RL filename spelling | Preceding research pass changed `grooviev1/grv.cpp` to resolve the complete RL basename case-insensitively, including lowercase Mac extraction names, and reject ambiguous matches. | This fixes resource-name loading, not direct playback from MacBinary/resource forks. |
 | Saves | VM supports DOS `save.N` with `0x523` bytes and Windows `st7g.N` with `0x400` bytes; automatic per-slot detection preserves existing conventions. New automatic slots use the DOS superset. | Mac `T7SG` application resources and native CD-i persistence. Microscope policy does not change save convention. |
 | DOS configuration/hardware | Modern configuration, host allocation and renderer/audio backends replace recovered native duties. | No `GROOVIE.INI` parser compatibility or reproduction of DMA/IRQ/Miles installation controls. |
 | Win32 CRT/runtime | Standard C++ allocation, strings, formatting, synchronization and teardown replace recovered CRT helpers. | Import thunks and native CRT ABIs are references, not functions to transplant. |
@@ -140,7 +140,7 @@ implying the engine can open its original platform container directly.
 - `src/grv_runtime.cpp`: policy storage/dispatch and no-move coordinate restoration.
 - `src/game.cpp`: main-menu configuration selection and policy logging/errors.
 - `include/config.h`, `config.json`: DOS default for `grvMicroscopePolicy`.
-- `src/grv.cpp`: microscope operand label (`mode`); previous RL spelling fix retained.
+- `grooviev1/grv.cpp`: microscope operand label (`mode`); previous RL spelling fix retained.
 - `disassembly/v64tng_semantic_audit.json`: corrected integration classifications,
   updated Mac inventory, explicit remaining limits and this report link.
 - `README.md`: supported microscope selection, selection lifetime and report link.
