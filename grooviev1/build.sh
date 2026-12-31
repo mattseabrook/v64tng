@@ -116,12 +116,14 @@ build_windows() {
         export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
     fi
     prepare_windows_sdk
+    local libs="${GROOVIEV1_WINDOWS_LIBS:-/opt/windows-libs}"
     local objects_dir="$OUT_DIR/windows-x64"
     mkdir -p "$objects_dir"
     local flags=(
         --target=x86_64-pc-windows-msvc -fuse-ld=lld-link
         /std:c++latest /EHsc /MT /O2 /DNDEBUG /D_MT
         -fms-compatibility -fms-compatibility-version=19.37
+        "-I$(windows_path "$libs/libpng/include")" "-I$(windows_path "$libs/zlib/include")"
         "${WINDOWS_INCLUDES[@]}" "-I$(windows_path "$REPO_DIR/include")"
     )
     local objects=() source object
@@ -137,7 +139,7 @@ build_windows() {
             /machine:x64 /subsystem:console /incremental:no /opt:ref /opt:icf /Brepro \
             /defaultlib:libcmt /defaultlib:libcpmt /defaultlib:libucrt \
             /nodefaultlib:msvcrt.lib /nodefaultlib:ucrt.lib \
-            "${WINDOWS_LIBPATHS[@]}" kernel32.lib
+            "${WINDOWS_LIBPATHS[@]}" kernel32.lib "$(windows_path "$libs/libpng/lib/libpng.lib")" "$(windows_path "$libs/zlib/lib/zlib.lib")"
     )
     echo "Built native Windows x64 executable with Clang/MSVC: $OUT_DIR/grooviev1.exe"
     if [[ "${GROOVIEV1_NO_DEPLOY:-0}" != 1 ]]; then
@@ -160,7 +162,7 @@ build_linux() {
     fi
     require_tool "$compiler" 'Install a C++23 compiler and its native C++ standard library.'
     if [[ -n "${LINUX_SYSROOT:-}" ]]; then flags+=("--sysroot=$LINUX_SYSROOT"); fi
-    "$compiler" "${SOURCES[@]}" "-I$REPO_DIR/include" "${flags[@]}" -o "$OUT_DIR/grooviev1-linux"
+    "$compiler" "${SOURCES[@]}" "-I$REPO_DIR/include" "${flags[@]}" -lpng -lz -o "$OUT_DIR/grooviev1-linux"
     echo "Built Linux executable with $compiler: $OUT_DIR/grooviev1-linux"
 }
 
@@ -188,12 +190,12 @@ build_macos() {
     require_tool "$compiler" 'Install a Clang macOS toolchain with C++23/libc++ support.'
     if [[ -n "$sdk" ]]; then flags+=(-isysroot "$sdk"); fi
     if [[ -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]]; then flags+=("-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"); fi
-    "$compiler" "${SOURCES[@]}" "-I$REPO_DIR/include" "${flags[@]}" -o "$OUT_DIR/grooviev1-macos"
+    "$compiler" "${SOURCES[@]}" "-I$REPO_DIR/include" "${flags[@]}" -lpng -lz -o "$OUT_DIR/grooviev1-macos"
     echo "Built macOS executable with $compiler: $OUT_DIR/grooviev1-macos"
 }
 
 mkdir -p "$OUT_DIR"
-SOURCES=("$ROOT_DIR/main.cpp" "$REPO_DIR"/src/{bitmap,delta,grv,lzss,rl,simd_pixels}.cpp)
+SOURCES=("$ROOT_DIR/main.cpp" "$ROOT_DIR/extract.cpp" "$REPO_DIR"/src/{cursor_decode,gjd,png_write,vdx_decode,bitmap,delta,grv,lzss,rl,simd_pixels}.cpp)
 case "$TARGET_OS" in
     windows) build_windows ;;
     linux) build_linux ;;

@@ -3,8 +3,7 @@
 /*
  * v64tng.exe - GROOVIE 2025
  *
- * Game Engine Re-creation, including tooling designed for the extraction and
- * processing of resource files related to the 7th Guest game.
+ * Game Engine Re-creation for the 7th Guest.
  *
  * Author: Matt Seabrook
  * Email: info@mattseabrook.net
@@ -35,24 +34,13 @@
 
 #include <print>
 #include <cstdio>
-#include "cli_options.h"
 #include <vector>
 #include <string>
-#include <filesystem>
-#include <fstream>
-#include <algorithm>
-#include "assets.h"
-#include <cctype>
+#include <stdexcept>
 
 #include "config.h"
 #include "system.h"
 #include "game.h"
-#include "extract.h"
-#include "lzss.h"
-#include "rl.h"
-#include "gjd.h"
-#include "vdx.h"
-#include "music.h"
 
 #ifdef _WIN32
 #include <io.h>
@@ -119,199 +107,12 @@ static void prepareDetachedOutput(FILE *stream)
 }
 #endif
 
-static bool isHelp(std::string_view arg)
-{
-	return cli::isHelp(arg);
-}
-
-static void printUsage()
-{
-	std::println(R"(v64tng
-
-Usage: v64tng.exe COMMAND [arguments]
-
-	(no arguments)              					Open the game launcher/settings window.
-	!                           					Start the game directly.
-	-c, --c, -cursor, --cursor ROB.GJD				Extract retail cursor animations to ./ROB_GJD/*/PNG/.
-	-g, --g, -gjd, --gjd FILE.RL					Extract VDX files from the matching FILE.GJD into FILE/.
-	-r, --r, -rl, --rl FILE.RL						List RL names, offsets and lengths; no GJD is required.
-	-v, --v, -vdx, --vdx FILE.VDX|FILE.GJD			Show VDX header, bitmap geometry and chunk/compression table.
-                              						GJD input inspects each VDX using the matching FILE.RL index.
-	-p, --p, -png, --png FILE.VDX [raw|video]		Export full frames beside the VDX in FILE/; also export WAV audio.
-                              							Default:	indexed PNG where available.
-														raw:		RGB24 .raw files.
-                              							video:		make a silent MKV at the VDX header frame rate using FFmpeg,
-                              										then preview with ffplay. Requires both programs on PATH.
-	-x, --x, -xmi, --xmi SONG [extract|play]		Convert a song from XMI.RL/XMI.GJD to SONG.mid (default),
-                              						or play it with the configured MIDI backend. SONG omits .XMI.
-	-h, --h, -help, --help							Show the command overview.
-)");
-}
-
-//
-// Process command-line arguments
-//
-int process_args(const std::vector<std::string> &inputArgs)
-{
-	auto args = inputArgs;
-	if (args.size() > 1) args[1] = cli::engineCommand(args[1]);
-	if (args.size() > 3 && args[1] == "-p")
-		for (size_t i = 3; i < args.size(); ++i) args[i] = cli::exportMode(args[i]);
-	if (args.size() > 3 && args[1] == "-x") args[3] = cli::musicAction(args[3]);
-	if (args.size() < 2) { printUsage(); return 0; }
-	if (std::ranges::any_of(args | std::ranges::views::drop(1), isHelp))
-	{ printUsage(); return 0; }
-	const auto &command = args[1];
-	const bool fileCommand = command == "-c" || command == "-g" || command == "-p" ||
-		command == "-r" || command == "-v" || command == "-x";
-	if (fileCommand && args.size() < 3)
-	{
-		std::println(stderr, "ERROR: {} requires a file or song argument. Use --help for usage.", command);
-		return 1;
-	}
-	const size_t maxArgs = command == "-p" ? 5 :
-		(command == "-x" ? 4 : (fileCommand ? 3 : 2));
-	if (args.size() > maxArgs)
-	{
-		std::println(stderr, "ERROR: Too many arguments for {}. Use --help for usage.", command);
-		return 1;
-	}
-	if (command == "-p")
-	{
-		bool raw = false, video = false;
-		for (size_t i = 3; i < args.size(); ++i)
-		{
-			if (args[i] == "raw") raw = true;
-			else if (args[i] == "video") video = true;
-			else { std::println(stderr, "ERROR: Unsupported -p option: {}. Use --help.", args[i]); return 1; }
-		}
-		if (raw && video) { std::println(stderr, "ERROR: raw and video cannot be combined."); return 1; }
-	}
-	if (command == "-x" && args.size() == 4 && args[3] != "play" && args[3] != "extract")
-	{ std::println(stderr, "ERROR: -x action must be play or extract."); return 1; }
-	//
-	// Extract cursors from the user-specified *.ROB file (ROB.GJD for 7th Guest)
-	//
-	if (args[1] == "-c" && args.size() >= 3)
-	{
-		extractCursors(args[2]);
-	}
-	//
-	// Extract all of the *.VDX files from the user-specified *.RL/GJD file pair
-	//
-	else if (args[1] == "-g" && args.size() >= 3)
-	{
-		extractVDX(args[2]);
-	}
-	//
-	// Extract individual bitmap frames (RAW or PNG format,) or create an MKV movie, from a *.VDX file
-	//
-	else if (args[1] == "-p" && args.size() >= 3)
-	{
-
-		bool raw = std::ranges::any_of(args | std::ranges::views::drop(3), [](const auto &arg)
-									   { return arg == "raw"; });
-		bool video = std::ranges::any_of(args | std::ranges::views::drop(3), [](const auto &arg)
-										 { return arg == "video"; });
-		std::filesystem::path filePath(args[2]);
-		std::string baseName = filePath.stem().string();
-
-		extractPNG(args[2], raw);
-
-		if (video && !raw)
-		{
-			std::ifstream source(args[2], std::ios::binary);
-			std::array<uint8_t, 8> header{};
-			if (!source.read(reinterpret_cast<char *>(header.data()), header.size()))
-				throw std::runtime_error("Cannot read VDX frame rate");
-			const unsigned rate = header[6] | (unsigned(header[7]) << 8);
-			createVideoFromImages((filePath.parent_path() / baseName).string(), rate ? rate : 15);
-		}
-	}
-	//
-	// Output information about how data is packed in the GJD resource file
-	//
-	else if (args[1] == "-r" && args.size() >= 3)
-	{
-		GJDInfo(args[2]);
-	}
-	//
-	// Inspect a standalone VDX or each indexed VDX in a GJD archive.
-	//
-	else if (args[1] == "-v" && args.size() >= 3)
-	{
-		std::string extension = std::filesystem::path(args[2]).extension().string();
-		std::transform(extension.begin(), extension.end(), extension.begin(),
-			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-		if (extension == ".vdx") VDXInfo(args[2]);
-		else if (extension == ".gjd") GJDVInfo(args[2]);
-		else
-		{
-			std::println(stderr, "ERROR: -v requires a .VDX file or a .GJD archive with its matching .RL index.");
-			return 1;
-		}
-	}
-	//
-	// Extract or Play a specific XMI file from the XMI.RL file
-	//
-	else if (args[1] == "-x" && args.size() >= 3)
-	{
-
-		auto xmiResult = parseRLFile(assetPath("XMI.RL"));
-		if (!xmiResult)
-		{
-			std::println(stderr, "{}", xmiResult.error());
-			return 1;
-		}
-		auto xmiFiles = std::move(*xmiResult);
-
-		// Find the song by comparing base names (before the period)
-		auto song = xmiFiles.end();
-		for (auto it = xmiFiles.begin(); it != xmiFiles.end(); ++it)
-		{
-			std::string baseName = it->filename.substr(0, it->filename.find('.'));
-			if (_stricmp(baseName.c_str(), args[2].c_str()) == 0)
-			{
-				song = it;
-				break;
-			}
-		}
-
-		if (song != xmiFiles.end())
-		{
-			// Extract the base name to send to extractXMI
-			std::string baseName = song->filename.substr(0, song->filename.find('.'));
-			if (args.size() > 3 && args[3] == "play")
-			{
-				PlayMIDI(xmiConverter(*song), true);
-			}
-			else
-			{
-				extractXMI(xmiConverter(*song), baseName);
-			}
-		}
-		else
-		{
-			std::println(stderr, "ERROR: XMI file not found.");
-			return 1;
-		}
-	}
-	else
-	{
-		std::println(stderr, "ERROR: Invalid option: {}", args[1]);
-		std::println(stderr, "Use -h, --h, -help or --help for available commands.");
-		return -1;
-	}
-
-	return 0;
-}
-
 ////////////////////////////////////////////////////////////////////////
 // MAIN ENTRY POINT
 ////////////////////////////////////////////////////////////////////////
 // A console subsystem executable uses the CRT's normal startup and standard
 // streams. The ! path detaches before opening the Win32/Vulkan UI in this
-// process; ordinary CLI commands retain their original console and streams.
+// process.
 #ifdef _WIN32
 int main()
 #else
@@ -330,8 +131,8 @@ int main(int argc, char *argv[])
 		const std::vector<std::string> args = get_args(argc, argv);
 #endif
 		if (args.empty()) throw std::runtime_error("Cannot read command line");
-		if (std::ranges::any_of(args | std::ranges::views::drop(1), isHelp))
-		{ printUsage(); return 0; }
+		if (args.size() > 1 && (args.size() != 2 || args[1] != "!"))
+			throw std::runtime_error("Usage: v64tng.exe [!]");
 
 		load_config("config.json");
 		DetectCPUFeatures();
@@ -345,7 +146,6 @@ int main(int argc, char *argv[])
 #endif
 		if (args.size() > 1 && args[1] == "!")
 		{
-			if (args.size() != 2) throw std::runtime_error("! takes no arguments");
 #ifdef _WIN32
 			// Release this process's console connection before starting the GUI.
 			// A console shared with the calling shell remains owned by that shell.
@@ -360,7 +160,7 @@ int main(int argc, char *argv[])
 			init();
 			return 0;
 		}
-		return process_args(args);
+		return 0;
 	}
 	catch (const std::exception &e)
 	{

@@ -6,6 +6,7 @@ SPHINX.FNT font utilities. Windows, Linux and macOS command-line builds share
 the same media implementations. GRV tooling shares the engine decoder.
 
 Current scope:
+- Inspects VDX files and archives and exports cursors, frames, audio and video.
 - Writes VDX header and chunk stream.
 - Emits `0x20` still frame from first input frame.
 - Emits `0x25` delta frames for subsequent changed frames.
@@ -81,8 +82,12 @@ input and the archive, font, GRV and indexed-byte commands run directly.
 
 ### Platform prerequisites and examples
 
-All targets compile the same three C++ source files and require a C++23
-standard library providing `<format>` and `<expected>`. The standalone toolkit
+All targets require libpng, zlib and a C++23 standard library providing
+`<print>`, `<format>` and `<expected>`. On Windows set `GROOVIEV1_WINDOWS_LIBS`
+(default `/opt/windows-libs`) to the directory containing the engine's
+`libpng` and `zlib` builds, each with `include/` and `lib/` subdirectories.
+On Linux and macOS install the development headers and libraries in the
+compiler search path. The standalone toolkit
 does not link the engine's Vulkan or audio libraries.
 
 **Arch Linux, native Linux build:** install a current native C++ toolchain,
@@ -90,7 +95,7 @@ then choose the Linux target. Clang can use the native GNU/Linux standard
 library headers installed with GCC; these are unrelated to Windows runtimes.
 
 ```bash
-sudo pacman -Syu --needed clang gcc
+sudo pacman -Syu --needed clang gcc libpng zlib
 ./grooviev1/build.sh linux
 ./grooviev1/build/grooviev1-native --help
 ```
@@ -179,6 +184,7 @@ host target; it does not build all three operating systems in one invocation.
 ## Usage
 
 - [Equivalent command and option spellings](#equivalent-command-and-option-spellings)
+- [Asset inspection and extraction](#asset-inspection-and-extraction)
 - [File and output rules](#file-and-output-rules)
 - [Encode VDX](#encode-vdx)
 - [Archive options](#archive-option-reference), [pack](#pack-rlgjd), [list](#list-rlgjd), [unpack](#unpack-rlgjd)
@@ -252,6 +258,11 @@ Bare subcommands are retained. They also accept the same four-name pattern:
 
 | Short code | Existing bare command/full name |
 | --- | --- |
+| `c` | `cursor` |
+| `g` | `gjd` |
+| `r` | `rl` |
+| `v` | `vdx` |
+| `p` | `png` |
 | `e` | `encode` |
 | `xi` | `extract-indexed` |
 | `ei` | `encode-indexed` |
@@ -384,9 +395,194 @@ or
 grooviev1.exe archive-pack --rl ROOM.RL --gjd ROOM.GJD A.VDX B.VDX C.VDX
 ```
 
+## Asset inspection and extraction
+
+Run these examples in Windows CMD. In PowerShell use `.\grooviev1.exe`,
+and on Linux or macOS use the native executable. The first argument selects
+the command. For example, `-r DR.RL` lists an index, while `archive-list -r DR.RL`
+passes the index to the archive checker. Use `encode -c` for compression
+and `-c ROB.GJD` for cursors.
+
+### Asset command spellings
+
+Each dash-prefixed command accepts its short code or descriptive name with
+**one or two dashes**. All four spellings select the same existing operation:
+
+| Operation               | Four equivalent spellings          |
+| ----------------------- | ---------------------------------- |
+| Help/overview           | `-h`, `--h`, `-help`, `--help`     |
+| Cursor extraction       | `-c`, `--c`, `-cursor`, `--cursor` |
+| GJD extraction          | `-g`, `--g`, `-gjd`, `--gjd`       |
+| RL listing              | `-r`, `--r`, `-rl`, `--rl`         |
+| VDX/GJD inspection      | `-v`, `--v`, `-vdx`, `--vdx`       |
+| PNG/frame export        | `-p`, `--p`, `-png`, `--png`       |
+| XMI conversion/playback | `-x`, `--x`, `-xmi`, `--xmi`       |
+
+For example, these four invocations all list `DR.RL`:
+
+```cmd
+grooviev1.exe -r DR.RL
+grooviev1.exe --r DR.RL
+grooviev1.exe -rl DR.RL
+grooviev1.exe --rl DR.RL
+```
+
+The same pattern applies to the other commands:
+
+```cmd
+grooviev1.exe --gjd "C:\My Game\DR.RL"
+grooviev1.exe -vdx "C:\My Game\f_1bc.vdx"
+grooviev1.exe -v "C:\My Game\DR.GJD"
+grooviev1.exe --png "C:\My Game\f_1bc.vdx" video
+grooviev1.exe --xmi agu50 play
+grooviev1.exe --help
+```
+
+Filenames, paths and song names are
+values, so they are not rewritten as command names.
+
+Existing bare export/music action words remain valid. Their prefixed forms
+are also accepted **in the action's position after the input**:
+
+| Position        | Existing word | Four additional spellings            |
+| --------------- | ------------- | ------------------------------------ |
+| After `-p FILE` | `raw`         | `-r`, `--r`, `-raw`, `--raw`         |
+| After `-p FILE` | `video`       | `-v`, `--v`, `-video`, `--video`     |
+| After `-x SONG` | `extract`     | `-e`, `--e`, `-extract`, `--extract` |
+| After `-x SONG` | `play`        | `-p`, `--p`, `-play`, `--play`       |
+
+Thus `grooviev1.exe --png clip.vdx --raw` means RAW frame export, while
+`grooviev1.exe --rl ROOM.RL` means RL listing. Context determines the action;
+`raw` and `video` remain mutually exclusive. The `-h`/`--h`/`-help`/`--help`
+spellings display the overall usage overview.
+
+### Command overview
+
+| Command                        | Behavior                                                                          |
+| ------------------------------ | --------------------------------------------------------------------------------- |
+| `-c ROB.GJD`                   | Export retail cursor animations as PNG sequences.                                 |
+| `-g FILE.RL`                   | Extract VDX payloads from the matching GJD.                                       |
+| `-r FILE.RL`                   | List RL records, names, offsets and lengths.                                      |
+| `-v FILE.VDX` or `-v FILE.GJD` | Inspect a standalone VDX or each indexed VDX in a GJD using the matching RL file. |
+| `-p FILE.VDX [raw\|video]`     | Export frames, separate WAV audio and optionally a silent MKV.                    |
+| `-x SONG [extract\|play]`      | Convert archived XMI to MIDI, or play it.                                         |
+
+Quote paths containing spaces. Relative file paths use the working directory;
+commands accepting a file do not silently search the executable's directory.
+For music, see [XMI sequences](#xmi-sequences).
+
+Extraction can overwrite existing output files. Errors go to stderr
+and return a nonzero exit code. Console reports go to stdout, so they can be
+redirected without mixing in error messages. `-l` is not a command.
+
+### Cursor extraction: `-c`
+
+```cmd
+grooviev1.exe -c "C:\My Game\ROB.GJD"
+```
+
+This command expects the retail `ROB.GJD` cursor/palette layout. It creates
+`ROB_GJD/<offset>/PNG/` in the **working directory**, with a numbered PNG for
+each cursor frame. It is not a general-purpose arbitrary `.ROB` parser.
+
+### VDX archive extraction: `-g`
+
+```cmd
+grooviev1.exe -g "C:\My Game\DR.RL"
+```
+
+The matching `DR.GJD` must sit beside `DR.RL`. VDX payloads are copied into
+`C:\My Game\DR\` without decoding/re-encoding their media. Non-VDX resources
+are skipped. For all resource types, safe duplicate-name extraction and later
+repacking, use [Groovie's archive commands](#pack-rlgjd).
+
+### Archive index listing: `-r`
+
+```cmd
+grooviev1.exe -r DR.RL
+grooviev1.exe -r DR.RL > dr-index.txt
+grooviev1.exe -r missing.RL > output.txt 2> errors.txt
+```
+
+Print the byte offset of each RL record, its resource name, its byte offset in
+the GJD, its byte length and the number of records. No GJD is required, so this
+command does not check whether those spans fit the archive; use Groovie's
+`archive-list` for range inspection. Malformed/truncated RL records report an
+error instead of being silently accepted.
+
+### VDX/GJD inspection: `-v`
+
+```cmd
+grooviev1.exe -v "C:\My Game\f_1bc.vdx"
+grooviev1.exe --vdx "C:\My Game\f_1bc.vdx" > vdx-info.txt
+grooviev1.exe -v "C:\My Game\DR.GJD" > dr-vdx-info.txt
+```
+
+Standalone VDX input reports its header identifier, unknown header bytes,
+header frame rate, first bitmap's tile geometry/colour depth and a table of
+chunk types, coding bytes, payload sizes and LZSS parameters. Compressed bitmap
+headers are decoded before their values are displayed.
+
+The four equivalent spellings are `-v`, `--v`, `-vdx` and `--vdx`. The file
+argument selects the operation by its case-insensitive extension:
+
+| File argument | Operation                                                                                          |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| `FILE.VDX`    | Inspect the standalone VDX.                                                                        |
+| `FILE.GJD`    | Inspect every indexed VDX using the matching `FILE.RL` beside the archive; skip non-VDX resources. |
+
+Other extensions report an error. GJD input is not treated as a single raw
+chunk stream. Archive-range, file/header and chunk-boundary failures are
+reported as errors. This command prints metadata; use `-g FILE.RL` to extract
+VDX files from an RL/GJD pair.
+
+### Frame, audio and video export: `-p`
+
+```cmd
+grooviev1.exe -p "C:\My Game\f_1bc.vdx"
+grooviev1.exe -p "C:\My Game\f_1bc.vdx" raw
+grooviev1.exe -p "C:\My Game\f_1bc.vdx" video
+```
+
+Output is the adjacent `f_1bc/` directory. Frames are complete composited
+images named `f_1bc_0001`, `f_1bc_0002`, etc., at the decoded media dimensions.
+
+| Mode            | Frame output                                                            | Audio/video output                                                                                                        |
+| --------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| No extra option | PNG; indexed pixels/palettes retained when available.                   | Audio, if present, is saved separately as `f_1bc.wav`.                                                                    |
+| `raw`           | Headerless RGB24 `.raw` pixels; use the VDX geometry to interpret them. | The same separate WAV.                                                                                                    |
+| `video`         | The normal PNG sequence.                                                | FFmpeg creates a **silent** `f_1bc.mkv`; audio remains in the separate WAV. Looping ffplay previews the MKV until closed. |
+
+Video mode requires both `ffmpeg` and `ffplay` on PATH. It uses the VDX header
+frame rate, falling back to 15 FPS when the header contains zero, and starts
+from exported frame 0001. Existing files may be overwritten.
+
+`raw` and `video` cannot be combined. The previously documented CLI `alpha`
+argument was never implemented and now reports an explicit error. Use the
+v64tng Tools window's **Alpha Mode** for transparent PNG exports. For portable
+lossless indexed PNG editing/re-encoding, use
+[Groovie's indexed workflow](#lossless-source-material-round-trip).
+
+### MIDI conversion/playback: `-x`
+
+```cmd
+grooviev1.exe -x agu50
+grooviev1.exe -x agu50 extract
+grooviev1.exe -x AGU50 play
+```
+
+The song name omits `.XMI` and is matched without case sensitivity against
+`XMI.RL`/`XMI.GJD` at the shared asset root. Default/`extract` converts the
+resource to a standard `.mid` file in the working directory; the output uses
+the archive's song basename. This does not export raw XMI bytes. `play` uses
+TiMidity++ on PATH. See [XMI sequences](#xmi-sequences) for sequence
+selection, listing and batch export.
+
 ### XMI sequences
 
-Run from the directory containing `XMI.RL` and `XMI.GJD`. Use the song
+Run from the directory containing `XMI.RL` and `XMI.GJD`. If neither
+`XMI.RL` nor `SCRIPT.GRV` is present, the toolkit also checks `T7G/`.
+Use the song
 basename without its extension. The toolkit shares the engine's XMI2MID header.
 
 ```sh

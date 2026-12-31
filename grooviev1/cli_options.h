@@ -2,6 +2,10 @@
 #define V64TNG_CLI_OPTIONS_H
 
 #include <string_view>
+#include <string>
+#include <vector>
+
+void runAssetCommand(const std::vector<std::string> &args);
 
 namespace cli
 {
@@ -18,20 +22,6 @@ inline constexpr bool matches(std::string_view argument, std::string_view shortN
 inline constexpr bool isHelp(std::string_view argument)
 {
     return matches(argument, "h", "help");
-}
-
-inline constexpr std::string_view engineCommand(std::string_view argument)
-{
-    struct Alias { std::string_view shortName, longName, canonical; };
-    constexpr Alias aliases[] = {
-        {"h", "help", "-h"}, {"c", "cursor", "-c"},
-        {"g", "gjd", "-g"}, {"r", "rl", "-r"},
-        {"v", "vdx", "-v"},
-        {"p", "png", "-p"}, {"x", "xmi", "-x"}
-    };
-    for (const auto &alias : aliases)
-        if (matches(argument, alias.shortName, alias.longName)) return alias.canonical;
-    return argument;
 }
 
 inline constexpr std::string_view exportMode(std::string_view argument)
@@ -52,6 +42,7 @@ inline constexpr std::string_view musicAction(std::string_view argument)
 
 struct CommandAlias { std::string_view shortName, longName; };
 inline constexpr CommandAlias groovieCommands[] = {
+    {"c", "cursor"}, {"g", "gjd"}, {"r", "rl"}, {"v", "vdx"}, {"p", "png"},
     {"x", "xmi"}, {"e", "encode"}, {"xi", "extract-indexed"}, {"ei", "encode-indexed"},
     {"ap", "archive-pack"}, {"al", "archive-list"}, {"au", "archive-unpack"},
     {"fl", "fnt-list"}, {"fe", "fnt-extract"}, {"fp", "fnt-pack"},

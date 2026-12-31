@@ -36,7 +36,7 @@
 #include "../include/delta.h"
 #include "../include/lzss.h"
 #include "../include/rl.h"
-#include "../include/cli_options.h"
+#include "cli_options.h"
 
 namespace fs = std::filesystem;
 
@@ -116,6 +116,11 @@ static void printUsage()
         << "  fnt-from-ttf INPUT.ttf OUTPUT.fnt [--palette-vdx SCENE.vdx] [--characters TEXT] [--pixel-scale N]\n"
         << "  fnt-extract    Export SPHINX.FNT glyph bitmaps + metadata files\n"
         << "  fnt-pack       Rebuild SPHINX.FNT from extracted glyph bitmaps\n\n"
+        << "  cursor ROB.GJD                            Export cursor PNG sequences\n"
+        << "  gjd FILE.RL                               Extract VDX files from matching GJD\n"
+        << "  rl FILE.RL                                List records without a GJD\n"
+        << "  vdx FILE.VDX|FILE.GJD                     Inspect headers and chunks\n"
+        << "  png FILE.VDX [raw|video]                  Export frames and WAV, optionally preview MKV\n"
         << "  xmi SONG [extract|play [N] | list | all]   Convert or preview XMI.GJD sequences\n\n"
         << "Usage:\n"
         << "  grooviev1.exe --output out.vdx [options] frame1 frame2 ...\n"
@@ -2626,12 +2631,14 @@ static void xmiCommand(const std::vector<std::string> &args)
     }
 
     const auto key = checkedRlName(args[2]);
-    const auto entries = parseRLFile("XMI.RL");
+    const fs::path root = !fs::exists("XMI.RL") && !fs::exists("SCRIPT.GRV") &&
+        fs::is_directory("T7G") ? "T7G" : ".";
+    const auto entries = parseRLFile(root / "XMI.RL");
     if (!entries) throw std::runtime_error(entries.error());
     for (const auto &entry : *entries) {
         const auto name = entry.filename.substr(0, entry.filename.find('.'));
         if (name.empty() || checkedRlName(name) != key) continue;
-        const auto archive = readBinaryRequired("XMI.GJD");
+        const auto archive = readBinaryRequired((root / "XMI.GJD").string());
         if (!archiveEntryInRange(entry, archive.size()))
             throw std::runtime_error("Invalid XMI.GJD range for " + name);
         const auto xmi = std::span(archive).subspan(entry.offset, entry.length);
@@ -2667,10 +2674,15 @@ int main(int argc, char **argv)
         // Normalize only names; consume values verbatim, including paths that
         // happen to resemble flags. Owned strings keep argv valid for dispatch.
         std::vector<std::string> arguments(argv, argv + argc);
-        if (argc > 1) arguments[1] = cli::groovieCommand(arguments[1]);
-        if (argc > 1 && arguments[1] == "xmi") {
+        // Preserve leading -c (compress) in implicit encode invocations.
+        if (argc > 1 && !(argc > 3 && cli::matches(arguments[1], "c", "compress")))
+            arguments[1] = cli::groovieCommand(arguments[1]);
+        if (argc > 1 && (arguments[1] == "cursor" || arguments[1] == "png" ||
+                         arguments[1] == "rl" || arguments[1] == "gjd" ||
+                         arguments[1] == "vdx" || arguments[1] == "xmi")) {
             if (std::any_of(arguments.begin() + 2, arguments.end(), cli::isHelp)) printUsage();
-            else xmiCommand(arguments);
+            else if (arguments[1] == "xmi") xmiCommand(arguments);
+            else runAssetCommand(arguments);
             return 0;
         }
         const int firstOption = argc > 1 && cli::isGroovieCommand(arguments[1]) ? 2 : 1;
